@@ -1,11 +1,21 @@
 import { useRef, useState } from 'react';
-import { FlatList, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import {
+  FlatList,
+  InputAccessoryView,
+  Platform,
+  Pressable,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
 
 import { TEXT_BUTTON_HIT_SLOP } from '../lib/controlRecipes';
 import { queryAfterSearchReset, searchClearVisible } from '../lib/playerSearch';
 import { searchPlayers, type PlayerSearchResult } from '../lib/players';
 import { theme } from '../lib/theme';
 import { ListRow } from './ListRow';
+import { TextButton } from './TextButton';
 import { TextField } from './TextField';
 import { YardLineLoader } from './YardLineLoader';
 
@@ -18,6 +28,8 @@ export interface PlayerResultRow {
  * Player search box and results, shared by the manual-lineup builder (`PlayerPicker`) and the
  * player-prop step of "Add a pick". Results update as you type, so the keyboard's Search key just
  * puts the keyboard away (otherwise there is no way to close it and reach Save on a small phone).
+ * On iOS a Done bar also sits on top of the keyboard. With very large text sizes the roster fills
+ * the screen, leaving nothing to tap outside the field, so the bar is the exit that always fits.
  * The clear control keeps the caret on web, and choosing a result empties the query.
  */
 export function PlayerSearchField({
@@ -90,6 +102,7 @@ export function PlayerSearchField({
   return (
     <>
       <TextField
+        inputAccessoryViewID={Platform.OS === 'ios' ? KEYBOARD_BAR_ID : undefined}
         onChangeText={onSearch}
         onSubmitEditing={() => {
           inputRef.current?.blur();
@@ -116,6 +129,13 @@ export function PlayerSearchField({
         }
         value={query}
       />
+      {Platform.OS === 'ios' ? (
+        <InputAccessoryView nativeID={KEYBOARD_BAR_ID}>
+          <View style={styles.keyboardBar}>
+            <TextButton hitArea="padding" label="Done" onPress={() => inputRef.current?.blur()} />
+          </View>
+        </InputAccessoryView>
+      ) : null}
       {isSearching ? <YardLineLoader size="section" /> : null}
       {virtualized ? (
         <FlatList
@@ -132,6 +152,9 @@ export function PlayerSearchField({
     </>
   );
 }
+
+/** Links the search field to its Done bar. Only one search field is mounted at a time. */
+const KEYBOARD_BAR_ID = 'player-search-keyboard-bar';
 
 /**
  * Web blurs an input on mousedown of another control. Cancelling that keeps the
@@ -161,6 +184,13 @@ const styles = StyleSheet.create({
   clearSlot: {
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  keyboardBar: {
+    alignItems: 'flex-end',
+    backgroundColor: theme.colors.surface,
+    borderTopColor: theme.colors.border,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: theme.spacing.lg,
   },
   resultDisabled: {
     opacity: theme.opacity.disabled,
