@@ -4,6 +4,7 @@ import { ErrorState } from './ErrorState';
 import { PlayerSearchField } from './PlayerSearchField';
 import { PrimaryButton } from './PrimaryButton';
 import { TextButton } from './TextButton';
+import { playerDisplayName } from '../lib/playerName';
 import type { PlayerSearchResult } from '../lib/players';
 import { theme } from '../lib/theme';
 
@@ -68,7 +69,7 @@ export function PlayerPicker({
         renderItem={({ item }) => (
           <View style={styles.rosterRow}>
             <Text style={styles.rosterName}>
-              {item.first_name} {item.last_name} ({item.position})
+              {playerDisplayName(item)} ({item.position})
             </Text>
             <TextButton
               hitArea="slop"
