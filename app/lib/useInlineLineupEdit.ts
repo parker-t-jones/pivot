@@ -21,6 +21,7 @@ import { FREE_MAX_MANUAL_LINEUP_SLOTS } from './me';
 import { playerDisplayName } from './playerName';
 import type { PlayerSearchResult } from './players';
 import { promptUpgradeForCapError } from './upgradePrompt';
+import { requestWeekGamesRefresh } from './weekGamesRefresh';
 
 /** How long the "Removed X. Undo" line stays up. */
 export const UNDO_WINDOW_MS = 8000;
@@ -98,6 +99,9 @@ export function useInlineLineupEdit(input: {
       const previous = roster;
       try {
         await putManualLineup(leagueId, week, next);
+        // Home stays mounted behind the Watchlist tab and only refetches when asked. Without this a
+        // player added during his game never showed up on Home until a pull to refresh.
+        requestWeekGamesRefresh();
         setMode(null);
         setUndo(undoMessage ? { message: undoMessage, roster: previous } : null);
         await onSaved();

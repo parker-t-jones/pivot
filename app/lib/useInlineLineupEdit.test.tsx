@@ -20,7 +20,11 @@ vi.mock('./apiClient', () => ({
   apiClient: {},
 }));
 
-const { putManualLineup } = vi.hoisted(() => ({ putManualLineup: vi.fn() }));
+const { putManualLineup, requestWeekGamesRefresh } = vi.hoisted(() => ({
+  putManualLineup: vi.fn(),
+  requestWeekGamesRefresh: vi.fn(),
+}));
+vi.mock('./weekGamesRefresh', () => ({ requestWeekGamesRefresh }));
 vi.mock('./leagues', () => ({
   putManualLineup: (...args: unknown[]) => putManualLineup(...args),
 }));
@@ -102,6 +106,7 @@ describe('useInlineLineupEdit', () => {
 
   beforeEach(() => {
     putManualLineup.mockReset();
+    requestWeekGamesRefresh.mockReset();
     putManualLineup.mockResolvedValue({});
     onSaved = vi.fn<() => void>();
     openUpgrade = vi.fn<(code?: string) => void>();
@@ -124,6 +129,7 @@ describe('useInlineLineupEdit', () => {
       { player_id: 'kelce', position: 'TE' },
     ]);
     expect(onSaved).toHaveBeenCalledTimes(1);
+    expect(requestWeekGamesRefresh).toHaveBeenCalledTimes(1);
     expect(edit.undo?.message).toBe('Removed Test Allen.');
 
     act(() => edit.undoLast());
@@ -208,6 +214,7 @@ describe('useInlineLineupEdit', () => {
     await flush();
     expect(edit.error).toMatch(/locked because his game has started/);
     expect(onSaved).not.toHaveBeenCalled();
+    expect(requestWeekGamesRefresh).not.toHaveBeenCalled();
     expect(edit.undo).toBeNull();
   });
 
