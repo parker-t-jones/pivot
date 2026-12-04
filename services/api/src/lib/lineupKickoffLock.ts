@@ -12,8 +12,9 @@ interface WeekGame {
 /**
  * Manual lineups: a player whose game has kicked off stays on the week's lineup until the
  * week rolls over. Otherwise a free user could swap started players out and keep tracking
- * new ones under the player cap. Adding players, moving a player between slots, and
- * removing a player whose game has not started are all still allowed.
+ * new ones under the player cap. Adding a player is allowed until his game ends, so a late
+ * add mid-game works, but a player whose game is already final can't be added that week.
+ * Moving a player between slots and removing one whose game has not started are allowed.
  */
 export async function assertStartedPlayersKept(
   supabase: SupabaseServiceClient,
@@ -32,16 +33,18 @@ export async function assertStartedPlayersKept(
     .eq('week', input.week);
   if (currentError) throw currentError;
 
+  const currentIds = new Set(
+    ((current ?? []) as { player_id: string }[]).map((slot) => slot.player_id),
+  );
   const kept = new Set(input.nextPlayerIds);
-  const removed = [
-    ...new Set(((current ?? []) as { player_id: string }[]).map((slot) => slot.player_id)),
-  ].filter((id) => !kept.has(id));
-  if (removed.length === 0) return;
+  const removed = [...currentIds].filter((id) => !kept.has(id));
+  const added = [...kept].filter((id) => !currentIds.has(id));
+  if (removed.length === 0 && added.length === 0) return;
 
   const { data: players, error: playersError } = await supabase
     .from('players')
     .select('id, team_id')
-    .in('id', removed);
+    .in('id', [...removed, ...added]);
   if (playersError) throw playersError;
 
   const { data: games, error: gamesError } = await supabase
@@ -53,15 +56,42 @@ export async function assertStartedPlayersKept(
   if (gamesError) throw gamesError;
 
   const startedTeams = new Set<string>();
+  const finishedTeams = new Set<string>();
   for (const game of (games ?? []) as WeekGame[]) {
+    if (game.status === 'final') {
+      finishedTeams.add(game.home_team_id);
+      finishedTeams.add(game.away_team_id);
+    }
     if (!gameHasKickedOff(game, input.now)) continue;
     startedTeams.add(game.home_team_id);
     startedTeams.add(game.away_team_id);
   }
 
-  const locked = ((players ?? []) as { id: string; team_id: string | null }[])
-    .filter((player) => player.team_id !== null && startedTeams.has(player.team_id))
-    .map((player) => player.id);
+  const teamOf = new Map(
+    ((players ?? []) as { id: string; team_id: string | null }[]).map((player) => [
+      player.id,
+      player.team_id,
+    ]),
+  );
+  const inTeams = (ids: readonly string[], teams: ReadonlySet<string>) =>
+    ids.filter((id) => {
+      const team = teamOf.get(id);
+      return team != null && teams.has(team);
+    });
+
+  const finishedAdds = inTeams(added, finishedTeams);
+  if (finishedAdds.length > 0) {
+    throw new ApiError(
+      409,
+      'lineup_player_final',
+      finishedAdds.length === 1
+        ? "This player's game is over this week, so he can't be added."
+        : "These players' games are over this week, so they can't be added.",
+      { player_ids: finishedAdds },
+    );
+  }
+
+  const locked = inTeams(removed, startedTeams);
   if (locked.length > 0) {
     throw new ApiError(
       409,
