@@ -54,4 +54,12 @@ export interface WatchlistDesktopProps {
   extras: ReactNode;
   /** Demo account: Add a pick and the opponent toggle stay visible and do not fire. Remove is hidden. */
   editsLocked?: boolean;
+  /**
+   * Manual lineup edit mode: `panel` sits above the lineup table, and `actionsFor` replaces a
+   * lineup row's action cell (Swap / Remove, or why it is locked). Omitted when not editing.
+   */
+  lineupEdit?: {
+    panel: ReactNode;
+    actionsFor: (slotId: string) => ReactNode;
+  } | null;
 }

@@ -1,4 +1,11 @@
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { TeamBadge } from './TeamBadge';
@@ -76,6 +83,7 @@ export function WatchlistDesktop({
   isLeagueExpanded = () => false,
   onToggleLeague = () => undefined,
   onSeeFullLineup = () => undefined,
+  lineupEdit = null,
 }: WatchlistDesktopProps) {
   const { switchToGame } = useSwitching();
   const { openUpgrade } = useUpgradeSheet();
@@ -224,8 +232,10 @@ export function WatchlistDesktop({
             />
           </FantasyLeagueCard>
         ))}
+        {lineupEdit ? lineupEdit.panel : null}
         {showLineup ? (
           <SectionTable
+            editActionsFor={lineupEdit?.actionsFor}
             editsLocked={editsLocked}
             onOpen={openRow}
             removable={removable}
@@ -283,7 +293,7 @@ type DesktopRow = WatchlistTableRow & {
   eyebrow?: string;
 };
 
-function TableHead() {
+function TableHead({ editing = false }: { editing?: boolean }) {
   return (
     <View style={styles.head}>
       <Text style={[styles.headCell, styles.slotCol]}>Slot</Text>
@@ -291,7 +301,7 @@ function TableHead() {
       <Text style={[styles.headCell, styles.gameCol]}>Game</Text>
       <Text style={[styles.headCell, styles.networkCol]}>Network</Text>
       <Text style={[styles.headCell, styles.statusCol]}>Status</Text>
-      <Text style={[styles.headCell, styles.actionCol]}> </Text>
+      <Text style={[styles.headCell, styles.actionCol, editing && styles.actionColEditing]}> </Text>
     </View>
   );
 }
@@ -304,6 +314,7 @@ function SectionTable({
   editsLocked,
   betPrompt = null,
   onAddStake,
+  editActionsFor,
 }: {
   testID: string;
   rows: readonly DesktopRow[];
@@ -312,15 +323,18 @@ function SectionTable({
   editsLocked: boolean;
   betPrompt?: string | null;
   onAddStake?: () => void;
+  /** Lineup edit mode: the action cell for a row, by row id (the slot id). */
+  editActionsFor?: ((rowId: string) => ReactNode) | undefined;
 }) {
   return (
     <View style={styles.table} testID={testID}>
-      <TableHead />
+      <TableHead editing={editActionsFor !== undefined} />
       {rows.length === 0 && !betPrompt ? (
         <Text style={styles.empty}>Nothing in this view yet.</Text>
       ) : (
         rows.map((row) => (
           <TableRow
+            editActions={editActionsFor ? editActionsFor(row.id) : undefined}
             key={row.id}
             onOpen={() => onOpen(row)}
             onRemove={
@@ -353,11 +367,14 @@ function TableRow({
   onOpen,
   onRemove,
   removalsLocked = false,
+  editActions,
 }: {
   row: DesktopRow;
   onOpen: () => void;
   onRemove: (() => void) | null;
   removalsLocked?: boolean;
+  /** Lineup edit mode replaces Switch / Remove with these. */
+  editActions?: ReactNode;
 }) {
   const quiet = row.quiet === true;
   const canOpen = !quiet && Boolean(row.live && row.deepLinkUrl);
@@ -467,8 +484,10 @@ function TableRow({
       >
         {row.status}
       </Text>
-      <View style={styles.actionCol}>
-        {quiet ? null : row.live && row.deepLinkUrl ? (
+      <View style={[styles.actionCol, editActions !== undefined && styles.actionColEditing]}>
+        {editActions !== undefined ? (
+          editActions
+        ) : quiet ? null : row.live && row.deepLinkUrl ? (
           <Pressable
             accessibilityRole="button"
             onPress={onOpen}
@@ -670,6 +689,10 @@ const styles = StyleSheet.create({
   actionCol: {
     alignItems: 'flex-end',
     width: 88,
+  },
+  // Swap + Remove, or "Locked · in game", need more room than one button.
+  actionColEditing: {
+    width: 160,
   },
   addWrap: {
     alignSelf: 'center',
