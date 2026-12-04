@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 
 import { ApiRequestError } from './apiClient';
 import type { LineupSlot } from './leagues';
@@ -76,8 +76,8 @@ describe('useInlineLineupEdit', () => {
   let root: Root;
   let host: HTMLDivElement;
   let edit: InlineLineupEdit;
-  let onSaved: ReturnType<typeof vi.fn>;
-  let openUpgrade: ReturnType<typeof vi.fn>;
+  let onSaved: Mock<() => void>;
+  let openUpgrade: Mock<(code?: string) => void>;
 
   function Harness({ isPro = true, slots = SLOTS }: { isPro?: boolean; slots?: LineupSlot[] }) {
     edit = useInlineLineupEdit({
@@ -103,8 +103,8 @@ describe('useInlineLineupEdit', () => {
   beforeEach(() => {
     putManualLineup.mockReset();
     putManualLineup.mockResolvedValue({});
-    onSaved = vi.fn();
-    openUpgrade = vi.fn();
+    onSaved = vi.fn<() => void>();
+    openUpgrade = vi.fn<(code?: string) => void>();
     host = document.createElement('div');
     document.body.appendChild(host);
     root = createRoot(host);

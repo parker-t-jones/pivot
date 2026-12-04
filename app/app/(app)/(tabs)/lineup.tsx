@@ -75,7 +75,7 @@ import {
 import { leagueChipScrollOffset, leagueChipWidth } from '../../../lib/leagueChipScroll';
 import { weekCardShareContent, type ShareContent } from '../../../lib/shareCard';
 import { useShareCard } from '../../../lib/useShareCard';
-import { useInlineLineupEdit, type InlineLineupEdit } from '../../../lib/useInlineLineupEdit';
+import { useInlineLineupEdit } from '../../../lib/useInlineLineupEdit';
 import {
   lineupLoadingMessage,
   readRememberedWatchlist,
