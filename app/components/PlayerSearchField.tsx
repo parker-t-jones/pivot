@@ -11,6 +11,7 @@ import {
 } from 'react-native';
 
 import { TEXT_BUTTON_HIT_SLOP } from '../lib/controlRecipes';
+import { playerDisplayName } from '../lib/playerName';
 import { queryAfterSearchReset, searchClearVisible } from '../lib/playerSearch';
 import { searchPlayers, type PlayerSearchResult } from '../lib/players';
 import { theme } from '../lib/theme';
@@ -94,7 +95,7 @@ export function PlayerSearchField({
         }}
         style={[styles.resultRow, row.disabled && styles.resultDisabled]}
         subtitle={row.subtitle}
-        title={`${item.first_name} ${item.last_name}`}
+        title={playerDisplayName(item)}
       />
     );
   };
