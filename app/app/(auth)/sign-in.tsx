@@ -5,6 +5,7 @@ import { KeyboardAvoidingView, Platform, StyleSheet, Text, View } from 'react-na
 import { AuthForm } from '../../components/AuthForm';
 import { PrimaryButton } from '../../components/PrimaryButton';
 import { TextField } from '../../components/TextField';
+import { TryDemoButton } from '../../components/TryDemoButton';
 import { isValidEmail } from '../../lib/email';
 import { PASSWORD_FIELD_AUTOFILL } from '../../lib/passwordAutofill';
 import { supabase } from '../../lib/supabase';
@@ -85,6 +86,8 @@ export default function SignInScreen() {
               void onSignIn();
             }}
           />
+
+          <TryDemoButton />
 
           <Text style={styles.footerText}>
             Need an account?{' '}

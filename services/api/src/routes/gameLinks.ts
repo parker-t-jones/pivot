@@ -1,6 +1,7 @@
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 
+import { rejectIfPublicDemo } from '../lib/demoAccount.js';
 import { ApiError } from '../lib/errors.js';
 import { parseGameLinkUrl } from '../lib/gameLink.js';
 import { getCurrentNflState } from '../lib/nfl-state.js';
@@ -73,6 +74,8 @@ const gameLinksRoutes: FastifyPluginAsyncZod = async (fastify) => {
     { schema: { params: gameParams, body: putBody } },
     async (request) => {
       const user = requireUser(request);
+      // Every visitor shares the public demo, so a saved link would be shown to strangers.
+      await rejectIfPublicDemo(fastify.supabase, user.id);
       const parsed = parseGameLinkUrl(request.body.url);
       if (parsed === null) {
         throw new ApiError(400, 'game_link_invalid', 'That link is not a valid https URL.');
@@ -112,6 +115,7 @@ const gameLinksRoutes: FastifyPluginAsyncZod = async (fastify) => {
     { schema: { params: gameParams } },
     async (request, reply) => {
       const user = requireUser(request);
+      await rejectIfPublicDemo(fastify.supabase, user.id);
       const { error } = await fastify.supabase
         .from('user_game_links')
         .delete()

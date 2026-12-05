@@ -2,6 +2,7 @@ import { Link, useRouter } from 'expo-router';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { PrimaryButton } from '../../components/PrimaryButton';
+import { TryDemoButton } from '../../components/TryDemoButton';
 import { theme } from '../../lib/theme';
 
 /** PLAN.md Section 10 onboarding step 1 ("Welcome — value prop, 'Get started' CTA"). Sprint 9 Phase
@@ -25,6 +26,8 @@ export default function WelcomeScreen() {
           onPress={() => router.push('/(auth)/sign-up')}
           style={styles.button}
         />
+
+        <TryDemoButton />
 
         <Text style={styles.footerText}>
           Already have an account?{' '}

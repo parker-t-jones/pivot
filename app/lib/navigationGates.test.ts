@@ -448,3 +448,51 @@ describe('password recovery stays off the app gate', () => {
     ).toEqual({ action: 'render' });
   });
 });
+
+describe('public web demo launch and gate', () => {
+  const root = {
+    isLoading: false,
+    hasSession: false,
+    inAuthGroup: false,
+    devPreview: false,
+    topSegment: undefined as string | undefined,
+  };
+
+  it('sends ?demo=1 to /demo with or without a session, even while auth is loading', () => {
+    expect(resolveRootAuthRedirect({ ...root, demoRequested: true })).toBe('redirect_demo');
+    expect(resolveRootAuthRedirect({ ...root, hasSession: true, demoRequested: true })).toBe(
+      'redirect_demo',
+    );
+    expect(resolveRootAuthRedirect({ ...root, isLoading: true, demoRequested: true })).toBe(
+      'redirect_demo',
+    );
+  });
+
+  it('leaves /demo alone so it can sign in itself, and changes nothing without the param', () => {
+    expect(resolveRootAuthRedirect({ ...root, topSegment: 'demo' })).toBe('stay');
+    expect(resolveRootAuthRedirect({ ...root, topSegment: 'demo', demoRequested: true })).toBe(
+      'stay',
+    );
+    expect(resolveRootAuthRedirect({ ...root, topSegment: 'demo', isLoading: true })).toBe('stay');
+    expect(resolveRootAuthRedirect(root)).toBe('redirect_auth');
+    expect(resolveRootAuthRedirect({ ...root, demoRequested: false })).toBe('redirect_auth');
+  });
+
+  it('never sends the public demo to the notifications screen, which it cannot complete', () => {
+    const home = {
+      leaguesStatus: 'ready' as const,
+      leagueCount: 1,
+      connectDeferred: false,
+      routeLeaf: '(tabs)',
+      pushStatus: 'undetermined' as const,
+      notificationsOnboarding: false,
+      webPushConfigured: true,
+      notifPromptSnoozed: false,
+    };
+    expect(resolveAppGate(home)).toEqual({ action: 'redirect_notifications' });
+    expect(resolveAppGate({ ...home, publicDemo: false })).toEqual({
+      action: 'redirect_notifications',
+    });
+    expect(resolveAppGate({ ...home, publicDemo: true })).toEqual({ action: 'render' });
+  });
+});

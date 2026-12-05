@@ -48,6 +48,8 @@ import { runningUpdate } from '../../../lib/runningUpdate';
 import { updateLabel } from '../../../lib/updateLabel';
 import { unregisterPushNotificationsAsync } from '../../../lib/pushNotifications';
 import { revokeDesktopAlerts } from '../../../lib/webPush';
+import { isPublicDemoEmail, publicDemoCredentials } from '../../../lib/publicDemo';
+import { DEMO_SIGN_OUT_ERROR, signOutOfPublicDemo } from '../../../lib/publicDemoSession';
 import {
   PAY_TV_SIGN_IN_COPY,
   showsPayTvSignInCopy,
@@ -126,8 +128,18 @@ export default function SettingsScreen() {
     void load().finally(() => setIsLoading(false));
   }, [load]);
 
+  const publicDemo = isPublicDemoEmail(user?.email, publicDemoCredentials(Platform.OS));
+
   const onSignOut = async () => {
     setIsSigningOut(true);
+    if (publicDemo) {
+      // Local scope and no push cleanup: see signOutOfPublicDemo.
+      if (!(await signOutOfPublicDemo())) {
+        setIsSigningOut(false);
+        void alertAsync('Still in the demo', DEMO_SIGN_OUT_ERROR);
+      }
+      return;
+    }
     if (Platform.OS === 'web') {
       await revokeDesktopAlerts();
     } else if (user) {
@@ -251,7 +263,8 @@ export default function SettingsScreen() {
       seenCoachMarks={me.preferences.seenCoachMarks ?? []}
     />
   );
-  const about = <AboutSection />;
+  // The API refuses a browser subscription for the shared public demo.
+  const about = <AboutSection showDesktopAlerts={Platform.OS === 'web' && !publicDemo} />;
   const sectionBody = {
     account,
     notifications,
@@ -651,7 +664,7 @@ function DesktopAlertsButton() {
   );
 }
 
-function AboutSection() {
+function AboutSection({ showDesktopAlerts }: { showDesktopAlerts: boolean }) {
   const version = Constants.expoConfig?.version ?? '0.0.0';
   const updateLine = updateLabel(runningUpdate());
 
@@ -689,7 +702,7 @@ function AboutSection() {
         size="small"
         style={styles.aboutLink}
       />
-      {Platform.OS === 'web' ? <DesktopAlertsButton /> : null}
+      {showDesktopAlerts ? <DesktopAlertsButton /> : null}
     </SectionCard>
   );
 }

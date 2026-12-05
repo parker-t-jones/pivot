@@ -64,6 +64,8 @@ vi.mock('../components/NotificationResponseHandler', () => ({
   NotificationResponseHandler: () => null,
 }));
 vi.mock('../components/UpgradeSheet', () => ({ UpgradeSheet: () => null }));
+// Imports the Supabase client; a public demo session is covered in public-demo.test.tsx.
+vi.mock('../components/PublicDemoBar', () => ({ PublicDemoBar: () => null }));
 vi.mock('../lib/deviceId', () => ({ getOrCreateDeviceId: vi.fn() }));
 vi.mock('../lib/webPush', () => ({ registerServiceWorker: vi.fn() }));
 vi.mock('../lib/fonts', () => ({ displayFontMap: {} }));
