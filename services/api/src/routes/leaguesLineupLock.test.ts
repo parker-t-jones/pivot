@@ -224,6 +224,46 @@ describe('assertStartedPlayersKept', () => {
     expect(error.details).toEqual({ player_ids: [COWBOYS_QB] });
   });
 
+  it('allows adding a player whose game is live', async () => {
+    const mem = seed();
+    const early = mem.rows('games')[0];
+    if (early === undefined) throw new Error('missing game');
+    early['status'] = 'in_progress';
+    mem.rows('lineup_slots').splice(0, 2); // Bears RB and Eagles WR are not in the lineup yet.
+    await expect(
+      lock(mem, [COWBOYS_QB, BYE_TE, FREE_AGENT, BEARS_RB], AFTER_EARLY),
+    ).resolves.toBeUndefined();
+  });
+
+  it('rejects adding a player whose game is final, naming him', async () => {
+    const mem = seed();
+    const early = mem.rows('games')[0];
+    if (early === undefined) throw new Error('missing game');
+    early['status'] = 'final';
+    mem.rows('lineup_slots').splice(0, 2);
+    const error = await lockError(mem, [COWBOYS_QB, BYE_TE, FREE_AGENT, EAGLES_WR], AFTER_EARLY);
+    expect(error.statusCode).toBe(409);
+    expect(error.code).toBe('lineup_player_final');
+    expect(error.message).toBe("This player's game is over this week, so he can't be added.");
+    expect(error.details).toEqual({ player_ids: [EAGLES_WR] });
+  });
+
+  it('keeps a finished player who was already in the lineup', async () => {
+    const mem = seed();
+    const early = mem.rows('games')[0];
+    if (early === undefined) throw new Error('missing game');
+    early['status'] = 'final';
+    await expect(lock(mem, [...EVERYONE, GIANTS_K], AFTER_EARLY)).resolves.toBeUndefined();
+  });
+
+  it("ignores last season's finals when adding", async () => {
+    const mem = seed();
+    mem.rows('lineup_slots').splice(2, 1); // Cowboys QB out before kickoff.
+    await expect(
+      lock(mem, [BEARS_RB, EAGLES_WR, BYE_TE, FREE_AGENT, COWBOYS_QB], BEFORE_ANY),
+    ).resolves.toBeUndefined();
+  });
+
   it('ignores other weeks of the lineup', async () => {
     const mem = seed();
     mem.rows('lineup_slots').push({ ...slot(GIANTS_K), week: 4 });
@@ -302,6 +342,19 @@ describe('PUT /leagues/:id/lineup kickoff lock', () => {
         details: { player_ids: [BEARS_RB] },
       },
     });
+    expect(mem.rows('lineup_slots')).toEqual(before);
+  });
+
+  it('returns 409 lineup_player_final and leaves the lineup untouched for a finished-game add', async () => {
+    const mem = seed();
+    const early = mem.rows('games')[0];
+    if (early === undefined) throw new Error('missing game');
+    early['status'] = 'final';
+    mem.rows('lineup_slots').splice(0, 2);
+    const before = structuredClone(mem.rows('lineup_slots'));
+    const response = await putLineup(mem, AFTER_EARLY, [COWBOYS_QB, BYE_TE, FREE_AGENT, BEARS_RB]);
+    expect(response.statusCode).toBe(409);
+    expect(response.json().error.code).toBe('lineup_player_final');
     expect(mem.rows('lineup_slots')).toEqual(before);
   });
 
