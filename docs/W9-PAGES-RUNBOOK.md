@@ -36,6 +36,8 @@ Set these on the Production environment before the first real deploy. If a deplo
 | `EXPO_PUBLIC_SUPABASE_URL`      | `https://taucqrptzfyzhfzpinzo.supabase.co`                                                                                                                                     |
 | `EXPO_PUBLIC_SUPABASE_ANON_KEY` | The publishable anon key already in EAS production under this name. In `app/`: `eas env:list --environment production`. Not the service-role key. Not the value in `app/.env`. |
 | `EXPO_PUBLIC_VAPID_PUBLIC_KEY`  | The public VAPID key only. Same string as Fly `VAPID_PUBLIC_KEY`: `fly ssh console -a pivot-sports-api -C 'printenv VAPID_PUBLIC_KEY'`.                                        |
+| `EXPO_PUBLIC_DEMO_EMAIL`        | Optional. The public web demo account's email. Set only after its setup in `docs/PUBLIC-DEMO-RUNBOOK.md`. Unset hides the demo.                                                |
+| `EXPO_PUBLIC_DEMO_PASSWORD`     | Optional. That account's password. Public in the bundle by design; the account is read-only.                                                                                   |
 
 Do not set any of these on the Pages project:
 

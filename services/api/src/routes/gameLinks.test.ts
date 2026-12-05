@@ -29,8 +29,11 @@ type Row = Record<string, unknown>;
 class Mem {
   games: Row[] = [];
   links: Row[] = [];
+  /** `public.users` rows for the public-demo check. Empty means a normal user. */
+  users: Row[] = [];
 
-  from(table: 'games' | 'user_game_links'): Query {
+  from(table: 'games' | 'user_game_links' | 'users'): Query {
+    if (table === 'users') return new Query(this.users);
     return new Query(table === 'games' ? this.games : this.links);
   }
 }
@@ -302,5 +305,29 @@ describe('game links', () => {
     expect(otherWeek.statusCode).toBe(200);
     expect(otherWeek.json()).toEqual({ week: 5, links: [] });
     expect((await get()).json().links).toHaveLength(1);
+  });
+
+  it('refuses to save or remove a link for the public demo, so no visitor plants one', async () => {
+    await setup();
+    mem.users = [{ id: USER, is_demo: true, is_public_demo: true }];
+
+    const saved = await put(URL_ONE);
+    expect(saved.statusCode).toBe(409);
+    expect(saved.json().error.code).toBe('demo_account_fixed');
+    expect(mem.links).toHaveLength(0);
+
+    mem.links.push({ user_id: USER, game_id: GAME, url: URL_ONE, updated_at: 'x' });
+    const removed = await del();
+    expect(removed.statusCode).toBe(409);
+    expect(removed.json().error.code).toBe('demo_account_fixed');
+    expect(mem.links).toHaveLength(1);
+  });
+
+  it('still lets the reviewer demo account save a link', async () => {
+    await setup();
+    mem.users = [{ id: USER, is_demo: true, is_public_demo: false }];
+    const saved = await put(URL_ONE);
+    expect(saved.statusCode).toBe(200);
+    expect(mem.links).toHaveLength(1);
   });
 });
