@@ -50,8 +50,8 @@ A task is not done until all of these pass, run serially (parallel suites cause 
 1. `pnpm test` → **0 failed**. The only allowed skips, by condition (anything else, or a new failure, is a fail):
    - Two Redis suites, 5 tests: always (they need `CACHE_DRIVER=redis` plus Upstash env vars).
    - `phiChiFlagDiff` replay, 1 test: when the gitignored recording `experiments/logs/recordings/2026-09-28/401872963` is missing (it exists only on Parker's Mac).
-   - `publicGrants` (2 tests), `flagEventInsert` (1), and `accountDeletionCascade` (1), 4 tests: when `services/api/.env` does not point `SUPABASE_URL` at a loopback (local) Supabase. `flagEventInsert` and `accountDeletionCascade` also skip without `SUPABASE_SERVICE_ROLE_KEY`.
-   - Expected skipped totals: CI (local Supabase, no recording) **6**; Parker's Mac (local Supabase running, recording present) **5**; fresh clone with no Supabase and no recording **10** (9 if the recording is present).
+   - `publicGrants` (2 tests), `flagEventInsert` (1), `accountDeletionCascade` (1), and `publicDemoAuthGuard` (3), 7 tests: when `services/api/.env` does not point `SUPABASE_URL` at a loopback (local) Supabase. `flagEventInsert`, `accountDeletionCascade`, and `publicDemoAuthGuard` also skip without `SUPABASE_SERVICE_ROLE_KEY`.
+   - Expected skipped totals: CI (local Supabase, no recording) **6**; Parker's Mac (local Supabase running, recording present) **5**; fresh clone with no Supabase and no recording **13** (12 if the recording is present).
 2. `pnpm typecheck` → exit 0.
 3. `pnpm lint` → exit 0 (whole repo, not "touched files").
 4. Tests written alongside the change, covering the behavior, not just the happy path. Where a UI bug slipped past unit tests before, add a test of the rendered path.
@@ -67,6 +67,7 @@ Report the actual numbers. Never claim a gate passed without running it.
 - **Free-tier caps are enforced server-side** with HTTP 403 + a snake_case `code` (e.g. `league_limit_free`, `stake_limit_free`); the client maps codes in `app/lib/upgradePrompt.ts`. Survivor picks do not count toward the 3 free bets. `users.subscription_tier` is written only by the RevenueCat webhook (service role); never add a client write path.
 - **Prices come from RevenueCat.** Don't hardcode a price in copy or code (`scripts/upgradeCopy.test.ts` fails on a `$`-digit price in app source). With no store price the button reads "Upgrade to Pro" and a tap retries offerings. Launch price is $4.99/month.
 - **The App Store reviewer demo account must keep working.** Users with `is_demo` are pinned to a fixture live game and lineup (`services/api/src/lib/demoAccount.ts`, `demoFixture.ts`, `demoAlert.ts`); writes are refused with `demo_account_fixed`. Don't break or bypass that path.
+- **The public web demo is a second `is_demo` account** with `is_public_demo` (its credentials are public in the web bundle; see `docs/PUBLIC-DEMO-RUNBOOK.md`). It also may not register push or game links, and a trigger on `auth.users` refuses changes to its login. Never sign it out with global scope, never depend on the reviewer account's credentials for it, and keep it web-only.
 
 ## Frozen identifiers — never change
 
@@ -121,6 +122,7 @@ They carry old product names on purpose. Do not "tidy" them.
 - `docs/WEB-PLAN.md` — the web app's decisions, deploy, and Pro-entitlement notes.
 - `docs/D1-DEPLOY-RUNBOOK.md`, `docs/W9-PAGES-RUNBOOK.md` — Fly and Pages deploy references.
 - `docs/EAS-UPDATE-RUNBOOK.md` — update vs build, publishing JS-only fixes to iPhones, rollback.
+- `docs/PUBLIC-DEMO-RUNBOOK.md` — the no-sign-up web demo: how it stays read-only, hosted setup, rotation.
 - `RUNBOOK.md` — local dev startup (paths stale). `TESTING-RULES.md` — live-gameday harness procedure.
 - `.cursorrules` — older Cursor rules; superseded by this file where they disagree (e.g. web may use browser storage as above; PLAN.md is no longer the only spec).
 

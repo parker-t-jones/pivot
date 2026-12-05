@@ -113,6 +113,11 @@ export function resolveAppGate(input: {
    * Omitted means not snoozed.
    */
   notifPromptSnoozed?: boolean;
+  /**
+   * Signed in as the public web demo. It can never register a push subscription (the API refuses
+   * it), so the notifications catch-all would be a dead end. Omitted means false.
+   */
+  publicDemo?: boolean;
 }): AppGateDecision {
   if (input.leaguesStatus === 'checking' || input.pushStatus === 'checking') {
     return { action: 'wait' };
@@ -146,6 +151,7 @@ export function resolveAppGate(input: {
   if (
     webPushReady &&
     !promptSnoozed &&
+    input.publicDemo !== true &&
     input.leagueCount >= 1 &&
     input.pushStatus === 'undetermined' &&
     !onPermissionScreen &&
@@ -157,11 +163,16 @@ export function resolveAppGate(input: {
   return { action: 'render' };
 }
 
-export type RootAuthRedirect = 'wait' | 'redirect_auth' | 'redirect_app' | 'stay';
+export type RootAuthRedirect = 'wait' | 'redirect_auth' | 'redirect_app' | 'redirect_demo' | 'stay';
+
+/** The public demo's launch route (`app/demo.tsx`). It signs in itself, so the root leaves it. */
+export const DEMO_LAUNCH_SEGMENT = 'demo';
 
 /**
  * Root stack decision. `/reset-password` stays put with or without a session so
  * the recovery form is not replaced by welcome or by `(app)` onboarding.
+ * `/demo` stays put too, and `?demo=1` anywhere else goes to `/demo` (only when the
+ * public demo is configured; the caller folds that into `demoRequested`).
  */
 export function resolveRootAuthRedirect(input: {
   isLoading: boolean;
@@ -169,7 +180,11 @@ export function resolveRootAuthRedirect(input: {
   inAuthGroup: boolean;
   devPreview: boolean;
   topSegment: string | undefined;
+  /** `?demo=1` on the current URL and the public demo is configured. Omitted means false. */
+  demoRequested?: boolean;
 }): RootAuthRedirect {
+  if (input.topSegment === DEMO_LAUNCH_SEGMENT) return 'stay';
+  if (input.demoRequested === true) return 'redirect_demo';
   if (input.isLoading) return 'wait';
   if (input.topSegment === PASSWORD_RESET_SEGMENT) return 'stay';
   if (!input.hasSession && !input.inAuthGroup && !input.devPreview) return 'redirect_auth';

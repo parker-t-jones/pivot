@@ -34,6 +34,8 @@ interface UserRow {
   preferences?: unknown;
   expo_push_token: string | null;
   expo_push_device_id?: string | null;
+  is_demo?: boolean;
+  is_public_demo?: boolean;
 }
 
 interface AppPresenceRow {
@@ -1194,5 +1196,146 @@ describe('DELETE /me/web-push-subscription', () => {
     expect(response.statusCode).toBe(204);
     expect(app.supabase.webPush.has(WEB_ENDPOINT)).toBe(false);
     expect(app.supabase.webPush.has('https://push.example.test/subscriptions/2')).toBe(true);
+  });
+});
+
+describe('public web demo account', () => {
+  const PUBLIC_DEMO = 'public-demo';
+  const REVIEWER = 'reviewer';
+  const REAL = 'real-user';
+  let app: TestApp;
+
+  afterEach(async () => {
+    await app.fastify.close();
+  });
+
+  async function buildDemoApp(): Promise<TestApp> {
+    return await buildTestApp(
+      {},
+      {
+        [PUBLIC_DEMO]: { is_demo: true, is_public_demo: true },
+        [REVIEWER]: { is_demo: true, is_public_demo: false },
+        [REAL]: {},
+      },
+    );
+  }
+
+  it('refuses an iOS push token, so a visitor phone never joins the shared account', async () => {
+    app = await buildDemoApp();
+    const token = await signToken({ sub: PUBLIC_DEMO, email: 'demo-web@example.com' });
+
+    const response = await app.fastify.inject({
+      method: 'POST',
+      url: '/me/push-token',
+      headers: { authorization: `Bearer ${token}` },
+      payload: { token: VALID_TOKEN, platform: 'ios' },
+    });
+
+    expect(response.statusCode).toBe(409);
+    expect(response.json().error.code).toBe('demo_account_fixed');
+    expect(app.supabase.users.get(PUBLIC_DEMO)?.expo_push_token).toBeNull();
+  });
+
+  it('still registers the reviewer account push token for demo alerts', async () => {
+    app = await buildDemoApp();
+    const token = await signToken({ sub: REVIEWER, email: 'demo@example.com' });
+
+    const response = await app.fastify.inject({
+      method: 'POST',
+      url: '/me/push-token',
+      headers: { authorization: `Bearer ${token}` },
+      payload: { token: VALID_TOKEN, platform: 'ios' },
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(app.supabase.users.get(REVIEWER)?.expo_push_token).toBe(VALID_TOKEN);
+  });
+
+  it('refuses a browser subscription and leaves a real user row on that endpoint', async () => {
+    app = await buildDemoApp();
+    const payload = {
+      deviceId: WEB_DEVICE,
+      endpoint: WEB_ENDPOINT,
+      p256dh: 'p256',
+      auth: 'authkey',
+    };
+    const realToken = await signToken({ sub: REAL, email: 'real@example.com' });
+    const realSaved = await app.fastify.inject({
+      method: 'POST',
+      url: '/me/web-push-subscription',
+      headers: { authorization: `Bearer ${realToken}` },
+      payload,
+    });
+    expect(realSaved.statusCode).toBe(200);
+
+    const demoToken = await signToken({ sub: PUBLIC_DEMO, email: 'demo-web@example.com' });
+    const refused = await app.fastify.inject({
+      method: 'POST',
+      url: '/me/web-push-subscription',
+      headers: { authorization: `Bearer ${demoToken}` },
+      payload,
+    });
+
+    expect(refused.statusCode).toBe(409);
+    expect(refused.json().error.code).toBe('demo_account_fixed');
+    expect(app.supabase.webPush.get(WEB_ENDPOINT)?.user_id).toBe(REAL);
+  });
+
+  it('still lets sign-out cleanup run, and it cannot touch a real user row', async () => {
+    app = await buildDemoApp();
+    const realToken = await signToken({ sub: REAL, email: 'real@example.com' });
+    await app.fastify.inject({
+      method: 'POST',
+      url: '/me/web-push-subscription',
+      headers: { authorization: `Bearer ${realToken}` },
+      payload: { deviceId: WEB_DEVICE, endpoint: WEB_ENDPOINT, p256dh: 'p256', auth: 'authkey' },
+    });
+    const demoToken = await signToken({ sub: PUBLIC_DEMO, email: 'demo-web@example.com' });
+
+    const pushToken = await app.fastify.inject({
+      method: 'DELETE',
+      url: '/me/push-token',
+      headers: { authorization: `Bearer ${demoToken}` },
+    });
+    expect(pushToken.statusCode).toBe(200);
+
+    const webPush = await app.fastify.inject({
+      method: 'DELETE',
+      url: '/me/web-push-subscription',
+      headers: { authorization: `Bearer ${demoToken}` },
+      payload: { endpoint: WEB_ENDPOINT },
+    });
+    expect(webPush.statusCode).toBe(204);
+    expect(app.supabase.webPush.get(WEB_ENDPOINT)?.user_id).toBe(REAL);
+  });
+
+  it('keeps every existing demo write block in place', async () => {
+    app = await buildDemoApp();
+    const token = await signToken({ sub: PUBLIC_DEMO, email: 'demo-web@example.com' });
+    const headers = { authorization: `Bearer ${token}` };
+
+    const writes = await Promise.all([
+      app.fastify.inject({
+        method: 'PATCH',
+        url: '/me/preferences',
+        headers,
+        payload: { autoSwitch: false },
+      }),
+      app.fastify.inject({
+        method: 'POST',
+        url: '/me/app-presence',
+        headers,
+        payload: { services: [{ service: 'directv', has_subscription: false }] },
+      }),
+      app.fastify.inject({ method: 'POST', url: '/me/password-change', headers }),
+      app.fastify.inject({ method: 'DELETE', url: '/me', headers }),
+    ]);
+
+    for (const response of writes) {
+      expect(response.statusCode).toBe(409);
+      expect(response.json().error.code).toBe('demo_account_fixed');
+    }
+    expect(app.supabase.deletedAuthUserIds).toEqual([]);
+    expect(app.supabase.users.get(PUBLIC_DEMO)?.preferences).toEqual({});
   });
 });

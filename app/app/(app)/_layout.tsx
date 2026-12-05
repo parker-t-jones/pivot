@@ -7,10 +7,12 @@ import { LoadingState } from '../../components/LoadingState';
 import { NotificationBannerHost } from '../../components/NotificationBannerHost';
 import { StakeUndoToast } from '../../components/StakeUndoToast';
 import { NotificationResponseHandler } from '../../components/NotificationResponseHandler';
+import { PublicDemoBar } from '../../components/PublicDemoBar';
 import { UpgradeSheet } from '../../components/UpgradeSheet';
 import { GameLinksProvider } from '../../contexts/GameLinksContext';
 import { LeaguesGateProvider, useLeaguesGate } from '../../contexts/LeaguesGateContext';
 import { PushPermissionProvider, usePushPermission } from '../../contexts/PushPermissionContext';
+import { useSession } from '../../contexts/SessionContext';
 import { SwitchingProvider } from '../../contexts/SwitchingContext';
 import { UpgradeSheetProvider } from '../../contexts/UpgradeSheetContext';
 import { isConnectDeferredForSession } from '../../lib/connectDeferredSession';
@@ -22,6 +24,7 @@ import {
   type PushGateStatus,
 } from '../../lib/navigationGates';
 import { resetToHomeRoot } from '../../lib/navigateAfterConnect';
+import { isPublicDemoEmail, publicDemoCredentials } from '../../lib/publicDemo';
 import { theme } from '../../lib/theme';
 
 /**
@@ -39,6 +42,8 @@ function AppNavigator() {
   const notificationsOnboarding =
     routeLeaf === 'notifications-permission' && params.onboarding === '1';
 
+  const { user } = useSession();
+  const publicDemo = isPublicDemoEmail(user?.email, publicDemoCredentials(Platform.OS));
   const pushStatus = pushStatusRaw as PushGateStatus;
   const pushConfigured = webPushConfigured(Platform.OS, process.env.EXPO_PUBLIC_VAPID_PUBLIC_KEY);
   const notifPromptSnoozed = readNotifPromptSnoozed({
@@ -55,6 +60,7 @@ function AppNavigator() {
     notificationsOnboarding,
     webPushConfigured: pushConfigured,
     notifPromptSnoozed,
+    publicDemo,
   });
 
   const decisionKey =
@@ -117,7 +123,7 @@ function AppNavigator() {
     return <LoadingState message="Opening your screen…" step={5} steps={5} />;
   }
 
-  return (
+  const stack = (
     <Stack screenOptions={{ headerShown: false }}>
       <Stack.Screen name="(tabs)" />
       <Stack.Screen name="notifications-permission" />
@@ -130,6 +136,16 @@ function AppNavigator() {
       <Stack.Screen name="demo-game-day" />
       <Stack.Screen name="change-password" />
     </Stack>
+  );
+
+  // Native and real accounts render the stack exactly as before.
+  if (!publicDemo) return stack;
+  return (
+    <View style={styles.publicDemo}>
+      {/* The game day replay has its own full-width DEMO banner with Exit. */}
+      {routeLeaf === 'demo-game-day' ? null : <PublicDemoBar />}
+      <View style={styles.publicDemoStack}>{stack}</View>
+    </View>
   );
 }
 
@@ -161,5 +177,12 @@ const styles = StyleSheet.create({
     gap: theme.spacing.md,
     justifyContent: 'center',
     paddingHorizontal: theme.spacing.xl,
+  },
+  publicDemo: {
+    backgroundColor: theme.colors.background,
+    flex: 1,
+  },
+  publicDemoStack: {
+    flex: 1,
   },
 });

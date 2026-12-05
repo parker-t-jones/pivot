@@ -9,7 +9,7 @@ import {
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { sendDemoAccountAlert } from '../lib/demoAlert.js';
-import { rejectIfDemo } from '../lib/demoAccount.js';
+import { rejectIfDemo, rejectIfPublicDemo } from '../lib/demoAccount.js';
 import { DEMO_LEAGUE_ID } from '../lib/demoFixture.js';
 import { ApiError, throwAsAccountNotFoundIfMissingRow } from '../lib/errors.js';
 import { betsEnabledForUser } from '../lib/features.js';
@@ -366,6 +366,8 @@ const meRoutes: FastifyPluginAsyncZod = async (fastify) => {
    */
   fastify.post('/me/push-token', { schema: { body: registerPushTokenBody } }, async (request) => {
     const user = requireUser(request);
+    // The reviewer account registers its phone for demo alerts; the shared public demo does not.
+    await rejectIfPublicDemo(fastify.supabase, user.id);
     const { token, platform, deviceId } = request.body;
 
     if (platform !== 'ios') {
@@ -420,6 +422,8 @@ const meRoutes: FastifyPluginAsyncZod = async (fastify) => {
     { schema: { body: webPushSubscriptionBody } },
     async (request) => {
       const user = requireUser(request);
+      // Upsert is by endpoint, so this would also move a real user's browser row onto the demo.
+      await rejectIfPublicDemo(fastify.supabase, user.id);
       const { deviceId, endpoint, p256dh, auth, userAgent } = request.body;
       const headerAgent = request.headers['user-agent'];
       const agent =

@@ -1,5 +1,5 @@
 import { useFonts } from 'expo-font';
-import { Stack, useRouter, useSegments } from 'expo-router';
+import { Stack, useGlobalSearchParams, useRouter, useSegments } from 'expo-router';
 import { useEffect } from 'react';
 import { Platform } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -10,13 +10,18 @@ import { SessionProvider, useSession } from '../contexts/SessionContext';
 import { getOrCreateDeviceId } from '../lib/deviceId';
 import { displayFontMap } from '../lib/fonts';
 import { resolveRootAuthRedirect } from '../lib/navigationGates';
+import { isDemoLaunchParam, publicDemoCredentials } from '../lib/publicDemo';
+import { takePendingAuthEntry } from '../lib/authEntry';
 import { registerServiceWorker } from '../lib/webPush';
 
 function RootNavigator() {
   const { isLoading, session } = useSession();
   const segments = useSegments();
   const router = useRouter();
+  const params = useGlobalSearchParams<{ demo?: string | string[] }>();
   const inAuthGroup = segments[0] === '(auth)';
+  const demoRequested =
+    publicDemoCredentials(Platform.OS) !== null && isDemoLaunchParam(params.demo);
   // The fixture preview has no session and no leagues. Production builds never take this branch.
   const devPreview = __DEV__ && segments[0] === 'live-card-preview';
   const redirect = resolveRootAuthRedirect({
@@ -25,11 +30,16 @@ function RootNavigator() {
     inAuthGroup,
     devPreview,
     topSegment: segments[0],
+    demoRequested,
   });
 
   useEffect(() => {
+    if (redirect === 'redirect_demo') {
+      router.replace('/demo');
+      return;
+    }
     if (redirect === 'redirect_auth') {
-      router.replace('/(auth)/welcome');
+      router.replace(takePendingAuthEntry() ?? '/(auth)/welcome');
       return;
     }
     if (redirect === 'redirect_app') {
@@ -41,7 +51,7 @@ function RootNavigator() {
     return <LoadingState message="Checking your session…" step={2} steps={5} />;
   }
 
-  if (redirect === 'redirect_auth' || redirect === 'redirect_app') {
+  if (redirect === 'redirect_auth' || redirect === 'redirect_app' || redirect === 'redirect_demo') {
     return <LoadingState message="Opening your screen…" step={3} steps={5} />;
   }
 
@@ -50,6 +60,7 @@ function RootNavigator() {
       <Stack.Screen name="(auth)" />
       <Stack.Screen name="(app)" />
       <Stack.Screen name="reset-password" />
+      <Stack.Screen name="demo" />
       <Stack.Screen name="live-card-preview" />
     </Stack>
   );
