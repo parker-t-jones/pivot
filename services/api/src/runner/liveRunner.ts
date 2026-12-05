@@ -35,6 +35,7 @@ import type {
   WebPushSender,
   WebPushSubscriptionStore,
 } from '@pivot/dispatcher';
+import { NoOpErrorReporter, type ErrorReporter } from '@pivot/shared';
 import type { LineupCacheProvider } from '../cache/index.js';
 import type { FireClaimRedis } from '../lib/fireClaim.js';
 import { getCurrentNflState, type NflStateSource } from '../lib/nfl-state.js';
@@ -58,6 +59,7 @@ import { LEADER_KEY, leaderOwner, type LeaderLockRedis } from './leaderLock.js';
 import { startLeaderLoop, type LeaderLoopHandle } from './leaderLoop.js';
 import type { GamePlayerStatsWriter } from '../lib/gamePlayerStats.js';
 import { createBetStakeCache, runBetPass } from './betPass.js';
+import { EspnOutageMonitor } from './espnOutage.js';
 import { createGameStatsRecorder } from './gameStats.js';
 import { createPlaySession } from './playSession.js';
 import { publishLiveGame } from './publishLiveGame.js';
@@ -110,6 +112,8 @@ export interface LiveRunnerDeps {
   firedClaims: FireClaimRedis;
   /** `game_player_stats:{gameId}` writes. Omitted, props get no live stats and never settle. */
   playerStats?: GamePlayerStatsWriter;
+  /** Sentry in production. Omitted, outage alerts only log. */
+  errorReporter?: ErrorReporter;
 }
 
 export function startLiveRunner(deps: LiveRunnerDeps): LeaderLoopHandle {
@@ -265,6 +269,9 @@ async function runLeader(
   }
 
   const held = (): Promise<HoldCheck> => stillLeader(deps.lock, holdValue);
+  const espnOutage = new EspnOutageMonitor({
+    reporter: deps.errorReporter ?? new NoOpErrorReporter(),
+  });
 
   const discovery = pollWhileLeader(
     signal,
@@ -275,8 +282,10 @@ async function runLeader(
         const board = await scoreboard.getScoreboard();
         if (!board.ok) {
           console.error(`[runner] scoreboard failed: ${board.reason}`);
+          espnOutage.failure(board.reason);
           return;
         }
+        espnOutage.success();
         const found = await applyDiscovery({
           events: board.data.events ?? [],
           games: deps.games,
