@@ -25,6 +25,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { DemoEditingBanner } from '../../../components/DemoEditingBanner';
 import { FantasyLeagueCard } from '../../../components/FantasyLeagueCard';
+import { InlineLineupPanel, LineupRowActions } from '../../../components/InlineLineupEdit';
 import { ErrorState } from '../../../components/ErrorState';
 import { ColdLoading } from '../../../components/ColdLoading';
 import { useLoadingPlaceholder, useSlowLoading } from '../../../lib/useSlowLoading';
@@ -40,6 +41,7 @@ import { WatchlistDesktop } from '../../../components/WatchlistDesktop';
 import { WatchlistFilters } from '../../../components/WatchlistFilters';
 import { WeekCard } from '../../../components/WeekCard';
 import { useLeaguesGate } from '../../../contexts/LeaguesGateContext';
+import { useUpgradeSheet } from '../../../contexts/UpgradeSheetContext';
 import {
   resolveActiveLeagueId,
   watchedLeagueIdsForOpen,
@@ -73,6 +75,7 @@ import {
 import { leagueChipScrollOffset, leagueChipWidth } from '../../../lib/leagueChipScroll';
 import { weekCardShareContent, type ShareContent } from '../../../lib/shareCard';
 import { useShareCard } from '../../../lib/useShareCard';
+import { useInlineLineupEdit } from '../../../lib/useInlineLineupEdit';
 import {
   lineupLoadingMessage,
   readRememberedWatchlist,
@@ -221,6 +224,8 @@ export default function LineupScreen() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [busyLeagueId, setBusyLeagueId] = useState<string | null>(null);
   const [savingSlotId, setSavingSlotId] = useState<string | null>(null);
+  // Manual lineups edit in place on the Watchlist (Swap / Remove per row, Add player).
+  const [editingLineup, setEditingLineup] = useState(false);
   const [me, setMe] = useState<MeResponse | null>(() => readRememberedWatchlist()?.me ?? null);
   const [settingActive, setSettingActive] = useState(false);
   /** Optimistic `watchOpponent` while a preferences PATCH is in flight. */
@@ -655,6 +660,30 @@ export default function LineupScreen() {
   const benchSlots = orderedSlots.filter((slot) => isBenchSlot(slot));
   const now = new Date();
   const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const { openUpgrade } = useUpgradeSheet();
+  const manualSelected = selectedLeague != null && selectedLeague.platform !== 'sleeper';
+  const editLineupReady =
+    manualSelected && lineup != null && lineup.league_id === selectedLeague.league_id;
+  const lineupEdit = useInlineLineupEdit({
+    leagueId: editLineupReady ? lineup.league_id : null,
+    week: editLineupReady ? lineup.week : null,
+    slots: editLineupReady ? orderedSlots : [],
+    weekGames,
+    now,
+    isPro: me?.subscription_tier === 'pro',
+    openUpgrade,
+    onSaved: async () => {
+      await loadLineup(selectedLeague);
+    },
+  });
+  // Leaving the league (or it turning into a Sleeper league) ends edit mode.
+  useEffect(() => {
+    setEditingLineup(false);
+  }, [selectedLeague?.league_id]);
+  const rosterIds = useMemo(
+    () => new Set(orderedSlots.map((slot) => slot.player.player_id)),
+    [orderedSlots],
+  );
 
   const toggleStar = async (slot: LineupSlot, value: boolean) => {
     if (!lineup) return;
@@ -835,9 +864,7 @@ export default function LineupScreen() {
         }
       })();
     } else if (choice === 'Edit lineup') {
-      router.push(
-        `/(app)/edit-manual-lineup?leagueId=${encodeURIComponent(selectedLeague.league_id)}`,
-      );
+      setEditingLineup((current) => !current);
     } else if (choice === 'Rename') {
       promptRename(selectedLeague);
     } else if (choice === 'Connect another team') {
@@ -910,6 +937,11 @@ export default function LineupScreen() {
   }, [bets, lineup, me, nflWeek, stakesKnown, watchedStarterTotal, weekGames]);
 
   const editsLocked = me?.is_demo === true;
+  const lineupEditing = editingLineup && editLineupReady && !editsLocked;
+  const editLineupLabel = lineupEditing ? 'Done' : 'Edit lineup';
+  const lineupEditPanel = lineupEditing ? (
+    <InlineLineupPanel edit={lineupEdit} rosterIds={rosterIds} />
+  ) : null;
 
   const coldLoading = watchlist && showFullLoading(lineup != null, isLoading) && !loadError;
   const placeholderVisible = useLoadingPlaceholder(coldLoading);
@@ -980,7 +1012,7 @@ export default function LineupScreen() {
                   {selectedLeague && selectedLeague.platform !== 'sleeper' ? (
                     <TextButton
                       disabled={manageBusy || editsLocked}
-                      label="Edit lineup"
+                      label={editLineupLabel}
                       onPress={() => runLeagueAction('Edit lineup')}
                       size="smallStrong"
                     />
@@ -1047,6 +1079,17 @@ export default function LineupScreen() {
         refreshing={isRefreshing}
         stakes={showPropBets ? propBets : []}
         starterSlots={showRoster ? starterSlots : []}
+        lineupEdit={
+          lineupEditing && showRoster
+            ? {
+                panel: lineupEditPanel,
+                actionsFor: (slotId) => {
+                  const slot = orderedSlots.find((candidate) => candidate.slot_id === slotId);
+                  return slot ? <LineupRowActions edit={lineupEdit} slot={slot} /> : null;
+                },
+              }
+            : null
+        }
         timeZone={timeZone}
         topInset={insets.top + theme.spacing.lg}
         week={headerWeek}
@@ -1138,7 +1181,7 @@ export default function LineupScreen() {
             {selectedLeague && selectedLeague.platform !== 'sleeper' ? (
               <TextButton
                 disabled={manageBusy || editsLocked}
-                label="Edit lineup"
+                label={editLineupLabel}
                 onPress={() => runLeagueAction('Edit lineup')}
                 size="smallStrong"
               />
@@ -1243,6 +1286,7 @@ export default function LineupScreen() {
               ) : null}
             </View>
 
+            {lineupEditPanel}
             {loadError ? (
               <ErrorState
                 message={loadError}
@@ -1265,6 +1309,9 @@ export default function LineupScreen() {
                         onToggleStar={(value) => {
                           void toggleStar(slot, value);
                         }}
+                        editActions={
+                          lineupEditing ? <LineupRowActions edit={lineupEdit} slot={slot} /> : null
+                        }
                         saving={savingSlotId === slot.slot_id || !lineup || editsLocked}
                         slot={slot}
                         timeZone={timeZone}
@@ -1291,6 +1338,11 @@ export default function LineupScreen() {
                           onToggleStar={(value) => {
                             void toggleStar(slot, value);
                           }}
+                          editActions={
+                            lineupEditing ? (
+                              <LineupRowActions edit={lineupEdit} slot={slot} />
+                            ) : null
+                          }
                           saving={savingSlotId === slot.slot_id || !lineup || editsLocked}
                           slot={slot}
                           timeZone={timeZone}
@@ -1705,6 +1757,7 @@ function PlayerRow({
   onToggleStar,
   showTeamStripe = true,
   opponent = false,
+  editActions = null,
 }: {
   slot: LineupSlot;
   divided: boolean;
@@ -1717,6 +1770,8 @@ function PlayerRow({
   /** Opponent rows keep the column, skip the team-color stripe, and have no star control. */
   showTeamStripe?: boolean;
   opponent?: boolean;
+  /** Manual lineup edit mode: Swap / Remove (or the lock reason) in place of the star toggle. */
+  editActions?: ReactNode;
 }) {
   const name = playerDisplayName(slot);
   const teamId = slot.player.team?.abbreviation ?? '';
@@ -1760,7 +1815,9 @@ function PlayerRow({
           </Text>
         ) : null}
       </View>
-      {SHOW_STAR_TOGGLES && !opponent ? (
+      {editActions != null ? (
+        <View style={styles.editActions}>{editActions}</View>
+      ) : SHOW_STAR_TOGGLES && !opponent ? (
         <Switch
           disabled={saving}
           onValueChange={onToggleStar}
@@ -1784,6 +1841,9 @@ function errorMessage(error: unknown): string {
 }
 
 const styles = StyleSheet.create({
+  editActions: {
+    marginLeft: theme.spacing.md,
+  },
   content: {
     gap: theme.spacing.lg,
     paddingHorizontal: theme.spacing.lg2,
