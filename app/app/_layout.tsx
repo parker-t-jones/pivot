@@ -11,7 +11,7 @@ import { getOrCreateDeviceId } from '../lib/deviceId';
 import { displayFontMap } from '../lib/fonts';
 import { resolveRootAuthRedirect } from '../lib/navigationGates';
 import { isDemoLaunchParam, publicDemoCredentials } from '../lib/publicDemo';
-import { takePendingAuthEntry } from '../lib/publicDemoSession';
+import { takePendingAuthEntry } from '../lib/authEntry';
 import { registerServiceWorker } from '../lib/webPush';
 
 function RootNavigator() {

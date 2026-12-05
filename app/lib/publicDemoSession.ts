@@ -1,21 +1,7 @@
+import { setPendingAuthEntry, type AuthEntryHref } from './authEntry';
 import { clearRememberedWatchlist } from './lineupLoading';
 import type { PublicDemoCredentials } from './publicDemo';
 import { supabase } from './supabase';
-
-/** Auth screens the root layout may open after a demo sign-out, in place of Welcome. */
-export type AuthEntryHref = '/(auth)/welcome' | '/(auth)/sign-up' | '/(auth)/sign-in';
-
-let pendingAuthEntry: AuthEntryHref | null = null;
-
-/**
- * Read once by the root layout when a sign-out sends it to the auth group. Lets "Sign up" in the
- * demo bar land on Sign up instead of Welcome without racing the root redirect.
- */
-export function takePendingAuthEntry(): AuthEntryHref | null {
-  const next = pendingAuthEntry;
-  pendingAuthEntry = null;
-  return next;
-}
 
 export async function signInToPublicDemo(
   credentials: PublicDemoCredentials,
@@ -43,14 +29,16 @@ export async function signInToPublicDemo(
 export async function signOutOfPublicDemo(
   next: AuthEntryHref = '/(auth)/welcome',
 ): Promise<boolean> {
-  pendingAuthEntry = next;
+  setPendingAuthEntry(next);
   const { error } = await supabase.auth.signOut({ scope: 'local' });
   if (error) {
-    pendingAuthEntry = null;
+    setPendingAuthEntry(null);
     return false;
   }
   clearRememberedWatchlist();
   return true;
 }
+
+export { takePendingAuthEntry, type AuthEntryHref } from './authEntry';
 
 export const DEMO_SIGN_OUT_ERROR = 'Could not leave the demo. Check your connection and try again.';
