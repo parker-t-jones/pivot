@@ -48,6 +48,11 @@ const envSchema = z.object({
   SLIP_IMPORT_WEEKLY_FREE: z.coerce.number().int().min(0).default(3),
   /** Screenshot imports per user per NFL week, Pro tier. Bounds the model cost. */
   SLIP_IMPORT_WEEKLY_PRO: z.coerce.number().int().min(0).default(10),
+  /** Runner outage alerts (ESPN unreachable). Unset means they only go to the logs. */
+  SENTRY_DSN: z.preprocess(
+    (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
+    z.string().url().optional(),
+  ),
   PORT: z.coerce.number().int().positive().default(3000),
   /**
    * Extra browser origin allowed to call this API, for local Expo web (`http://localhost:8081`).

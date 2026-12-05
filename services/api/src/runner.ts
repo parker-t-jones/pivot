@@ -1,6 +1,7 @@
 import { hostname } from 'node:os';
 import { createPushNotifier, createWebPushSender } from '@pivot/dispatcher';
 import { espnClient } from '@pivot/ingestion';
+import { initSentry } from '@pivot/shared';
 import { TcpLineupCache } from './cache/tcp.js';
 import { env } from './env.js';
 import { warnIfWebPushDisabled } from './lib/vapidConfig.js';
@@ -64,6 +65,14 @@ const webPushSender = createWebPushSender({
   publicKey: env.VAPID_PUBLIC_KEY,
   privateKey: env.VAPID_PRIVATE_KEY,
 });
+const errorReporter = initSentry({
+  dsn: env.SENTRY_DSN,
+  environment: process.env['NODE_ENV'] ?? 'development',
+  serviceName: 'runner',
+});
+if (env.SENTRY_DSN === undefined) {
+  console.log('[runner] SENTRY_DSN unset: ESPN outage alerts go to the logs only');
+}
 const handle = startLiveRunner({
   lock: tcpLeaderLock(redis),
   heartbeat: tcpRunnerHeartbeat(redis),
@@ -98,6 +107,7 @@ const handle = startLiveRunner({
       }
     : {}),
   scoreboard: espnClient,
+  errorReporter,
   primeGtiFor: (gameId) => new SupabasePrimeGtiLookup(supabase).gtiFor(gameId),
   owner: leaderOwner(process.env['FLY_MACHINE_ID'], hostname(), process.pid),
 });

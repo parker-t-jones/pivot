@@ -110,14 +110,14 @@ Same secrets as the worker, plus `PRODUCTION_REDIS_HOST`. `REDIS_URL` must be Up
 
 ### Documented in handoff / code comments but **not** in `services/api/src/env.ts` or `.env.example`
 
-| Variable                                           | Who would read it                                           | Status                                                                                        | Secret?                           |
-| -------------------------------------------------- | ----------------------------------------------------------- | --------------------------------------------------------------------------------------------- | --------------------------------- | --- |
-| `PUSH_DRIVER`                                      | Runner (`createPushNotifier` via `services/api/src/env.ts`) | **Leave unset** on Fly. Default is `none`. Values: `expo`                                     | `none`.                           | No  |
-| Expo access token (constructor `expoAccessToken`)  | `ExpoPushNotifier` optional                                 | Not an env name in repo; Expo dashboard "Access Token" if rate-limited.                       | **Yes** if used                   |
-| `SENTRY_DSN` / `SENTRY_ENVIRONMENT`                | `@pivot/ingestion` env only                                 | No hosted ingestion process yet. Optional later.                                              | DSN is **Yes**                    |
-| `SEED_TEST_USER_EMAIL` / `SEED_TEST_USER_PASSWORD` | `scripts/seed-test-user.ts` only                            | Local/dev convenience. **Do not** seed a shared weak password into hosted unless intentional. | Password **Yes**                  |
-| `PIVOT_EXPO_PUSH_TOKEN`                            | `experiments/live-sunday-harness.ts` only                   | Not for Fly.                                                                                  | Device token — treat as sensitive |
-| `SUPABASE_ANON_KEY`                                | Root `.env.example` only                                    | **Unused by API/worker.** App uses `EXPO_PUBLIC_SUPABASE_ANON_KEY`.                           | No                                |
+| Variable                                           | Who would read it                                           | Status                                                                                                | Secret?                           |
+| -------------------------------------------------- | ----------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- | --------------------------------- | --- |
+| `PUSH_DRIVER`                                      | Runner (`createPushNotifier` via `services/api/src/env.ts`) | **Leave unset** on Fly. Default is `none`. Values: `expo`                                             | `none`.                           | No  |
+| Expo access token (constructor `expoAccessToken`)  | `ExpoPushNotifier` optional                                 | Not an env name in repo; Expo dashboard "Access Token" if rate-limited.                               | **Yes** if used                   |
+| `SENTRY_DSN`                                       | Runner (`services/api/src/env.ts`), ESPN outage alerts      | Set with `fly secrets set SENTRY_DSN=… -a pivot-sports-api`. Unset, alerts only log `[runner] ALERT`. | DSN is **Yes**                    |
+| `SEED_TEST_USER_EMAIL` / `SEED_TEST_USER_PASSWORD` | `scripts/seed-test-user.ts` only                            | Local/dev convenience. **Do not** seed a shared weak password into hosted unless intentional.         | Password **Yes**                  |
+| `PIVOT_EXPO_PUSH_TOKEN`                            | `experiments/live-sunday-harness.ts` only                   | Not for Fly.                                                                                          | Device token — treat as sensitive |
+| `SUPABASE_ANON_KEY`                                | Root `.env.example` only                                    | **Unused by API/worker.** App uses `EXPO_PUBLIC_SUPABASE_ANON_KEY`.                                   | No                                |
 
 ### Seed / one-off scripts (laptop → hosted DB)
 
