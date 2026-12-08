@@ -52,8 +52,9 @@ export interface SleeperNflState {
   season_start_date?: string | null;
 }
 
-async function getJson<T>(path: string): Promise<T> {
+async function getJson<T>(path: string, missing?: { value: T }): Promise<T> {
   const response = await fetch(`${SLEEPER_BASE_URL}${path}`);
+  if (response.status === 404 && missing) return missing.value;
   if (!response.ok) {
     throw new ApiError(
       502,
@@ -88,9 +89,14 @@ export const sleeperClient = {
     return await getJson<SleeperLeagueUser[]>(`/league/${encodeURIComponent(leagueId)}/users`);
   },
 
-  async getLeagueMatchups(leagueId: string, week: number): Promise<SleeperMatchup[]> {
+  async getLeagueMatchups(
+    leagueId: string,
+    week: number,
+    options?: { allowMissing: boolean },
+  ): Promise<SleeperMatchup[]> {
     return await getJson<SleeperMatchup[]>(
       `/league/${encodeURIComponent(leagueId)}/matchups/${week}`,
+      options?.allowMissing ? { value: [] } : undefined,
     );
   },
 

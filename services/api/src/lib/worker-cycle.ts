@@ -1,4 +1,5 @@
 import type { LineupCacheProvider } from '../cache/index.js';
+import { getFantasyProvider } from '../providers/index.js';
 import type { NflStateSource } from './nfl-state.js';
 import {
   getLineupSyncContext,
@@ -75,13 +76,50 @@ export async function runWorkerCycle(
 
   const { data: leagues, error } = await deps.supabase
     .from('leagues')
-    .select('id, user_id, platform, external_league_id, external_roster_id')
+    .select('id, user_id, platform, external_league_id, external_roster_id, season_year')
     .eq('platform', 'sleeper');
   if (error) throw error;
 
   let syncedLeagueCount = 0;
   let failedLeagueCount = 0;
+  const attemptedSnapshots = new Set<string>();
   for (const league of leagues ?? []) {
+    const externalLeagueId = league.external_league_id;
+    const provider = getFantasyProvider(league.platform);
+    const snapshotKey = JSON.stringify([league.platform, externalLeagueId, league.season_year]);
+    if (externalLeagueId && provider?.fetchLeagueSnapshot && !attemptedSnapshots.has(snapshotKey)) {
+      attemptedSnapshots.add(snapshotKey);
+      try {
+        const snapshot = await provider.fetchLeagueSnapshot({
+          externalLeagueId,
+          week: syncContext.week,
+        });
+        const { error: snapshotError } = await deps.supabase.rpc(
+          'replace_fantasy_league_snapshot',
+          {
+            p_platform: league.platform,
+            p_external_league_id: externalLeagueId,
+            p_season_year: league.season_year,
+            p_week: syncContext.week,
+            p_matchups: snapshot.matchups,
+            p_teams: snapshot.teams.map((team) => ({
+              external_team_id: team.externalTeamId,
+              name: team.name,
+              owner_external_id: team.ownerExternalId,
+              owner_display_name: team.ownerDisplayName,
+              starters: (snapshot.starters[team.externalTeamId] ?? []).map((slot) => ({ ...slot })),
+            })),
+          },
+        );
+        if (snapshotError) throw snapshotError;
+      } catch (error_) {
+        console.error(
+          `Snapshot sync failed for ${league.platform} league ${externalLeagueId}:`,
+          error_,
+        );
+      }
+    }
+
     try {
       await syncLeagueLineup(syncDeps, league, {
         week: syncContext.week,

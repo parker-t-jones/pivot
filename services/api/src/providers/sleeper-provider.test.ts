@@ -87,6 +87,24 @@ describe('SleeperProvider', () => {
     });
   });
 
+  it('returns pre-draft teams with empty starters when the matchup week is missing', async () => {
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse({ roster_positions: ['QB'] }))
+      .mockResolvedValueOnce(jsonResponse([{ roster_id: 1, owner_id: 'owner', players: null }]))
+      .mockResolvedValueOnce(jsonResponse([{ user_id: 'owner', display_name: 'Pat' }]))
+      .mockResolvedValueOnce(jsonResponse(null, false));
+
+    await expect(
+      new SleeperProvider().fetchLeagueSnapshot({ externalLeagueId: 'league-1', week: 1 }),
+    ).resolves.toEqual({
+      teams: [
+        { externalTeamId: '1', name: 'Pat', ownerExternalId: 'owner', ownerDisplayName: 'Pat' },
+      ],
+      matchups: [],
+      starters: { '1': [] },
+    });
+  });
+
   describe('fetchLineup', () => {
     const league = {
       league_id: 'league-1',

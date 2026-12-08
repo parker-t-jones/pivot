@@ -34,6 +34,79 @@ export type Database = {
   }
   public: {
     Tables: {
+      fantasy_league_snapshots: {
+        Row: {
+          external_league_id: string
+          matchups: Json
+          platform: string
+          season_year: number
+          week: number
+        }
+        Insert: {
+          external_league_id: string
+          matchups: Json
+          platform: string
+          season_year: number
+          week: number
+        }
+        Update: {
+          external_league_id?: string
+          matchups?: Json
+          platform?: string
+          season_year?: number
+          week?: number
+        }
+        Relationships: []
+      }
+      fantasy_league_teams: {
+        Row: {
+          external_league_id: string
+          external_team_id: string
+          name: string
+          owner_display_name: string | null
+          owner_external_id: string | null
+          platform: string
+          season_year: number
+          starters: Json
+          week: number
+        }
+        Insert: {
+          external_league_id: string
+          external_team_id: string
+          name: string
+          owner_display_name?: string | null
+          owner_external_id?: string | null
+          platform: string
+          season_year: number
+          starters: Json
+          week: number
+        }
+        Update: {
+          external_league_id?: string
+          external_team_id?: string
+          name?: string
+          owner_display_name?: string | null
+          owner_external_id?: string | null
+          platform?: string
+          season_year?: number
+          starters?: Json
+          week?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "fantasy_league_teams_platform_external_league_id_season_ye_fkey"
+            columns: ["platform", "external_league_id", "season_year", "week"]
+            isOneToOne: false
+            referencedRelation: "fantasy_league_snapshots"
+            referencedColumns: [
+              "platform",
+              "external_league_id",
+              "season_year",
+              "week",
+            ]
+          },
+        ]
+      }
       flag_events: {
         Row: {
           delivered_at: string | null
@@ -827,6 +900,17 @@ export type Database = {
       is_valid_slot_type: { Args: { s: string }; Returns: boolean }
       is_valid_user_service: { Args: { s: string }; Returns: boolean }
       is_valid_viewing_session_source: { Args: { s: string }; Returns: boolean }
+      replace_fantasy_league_snapshot: {
+        Args: {
+          p_external_league_id: string
+          p_matchups: Json
+          p_platform: string
+          p_season_year: number
+          p_teams: Json
+          p_week: number
+        }
+        Returns: undefined
+      }
       search_players: {
         Args: { filter_position?: string; q: string }
         Returns: {
