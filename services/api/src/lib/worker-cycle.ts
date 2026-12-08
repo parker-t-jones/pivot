@@ -1,3 +1,4 @@
+import type { ErrorReporter } from '@pivot/shared';
 import type { LineupCacheProvider } from '../cache/index.js';
 import type { NflStateSource } from './nfl-state.js';
 import {
@@ -8,12 +9,15 @@ import {
 import { carryManualLineups } from './manualLineupWorker.js';
 import type { SupabaseServiceClient } from './supabase.js';
 
-const DAILY_SYNC_INTERVAL_MS = 24 * 60 * 60 * 1000;
+import { DAILY_SYNC_INTERVAL_MS } from './league-sync-state.js';
+
+const PLATFORM_FAILURE_ALERT_THRESHOLD = 5;
 
 export interface WorkerCycleDeps {
   supabase: SupabaseServiceClient;
   lineupCache: LineupCacheProvider;
   nflStateSource: NflStateSource;
+  errorReporter?: ErrorReporter;
 }
 
 export interface WorkerCycleState {
@@ -81,6 +85,7 @@ export async function runWorkerCycle(
 
   let syncedLeagueCount = 0;
   let failedLeagueCount = 0;
+  const failuresByPlatform = new Map<string, number>();
   for (const league of leagues ?? []) {
     try {
       await syncLeagueLineup(syncDeps, league, {
@@ -90,8 +95,16 @@ export async function runWorkerCycle(
       syncedLeagueCount++;
     } catch (error_) {
       failedLeagueCount++;
+      failuresByPlatform.set(league.platform, (failuresByPlatform.get(league.platform) ?? 0) + 1);
       console.error(`Lineup sync failed for league ${league.id}:`, error_);
     }
+  }
+
+  for (const [platform, failedLeagues] of failuresByPlatform) {
+    if (failedLeagues <= PLATFORM_FAILURE_ALERT_THRESHOLD) continue;
+    const message = `Lineup sync failed for ${failedLeagues} ${platform} leagues in one cycle.`;
+    console.error(`[lineup-sync-worker] ALERT ${message}`);
+    deps.errorReporter?.captureException(new Error(message), { platform, failedLeagues });
   }
 
   return {

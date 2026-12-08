@@ -1,5 +1,6 @@
 import { useCallback, useState } from 'react';
 
+import type { LeagueSummary } from './leagues';
 import { isBenchSlot } from './weekCardModel';
 
 /**
@@ -14,6 +15,8 @@ export interface FantasyLeagueCardModel {
   name: string;
   /** "9 starters · 2 live now", "1 starter", or "No starters yet". */
   summary: string;
+  syncLabel?: string;
+  needsReauth?: boolean;
 }
 
 interface CardSlot {
@@ -51,9 +54,11 @@ export function liveTeamAbbrs(
 }
 
 export function fantasyLeagueCardModel(input: {
-  league: { league_id: string; platform: string; name: string };
+  league: Pick<LeagueSummary, 'league_id' | 'platform' | 'name' | 'sync_state'> &
+    Partial<Pick<LeagueSummary, 'last_synced_at'>>;
   slots: readonly CardSlot[];
   liveTeams: ReadonlySet<string>;
+  now?: number;
 }): FantasyLeagueCardModel {
   const starters = input.slots.filter((slot) => !isBenchSlot(slot));
   const live = starters.filter((slot) => {
@@ -64,7 +69,25 @@ export function fantasyLeagueCardModel(input: {
     starters.length === 0
       ? 'No starters yet'
       : `${starters.length} ${starters.length === 1 ? 'starter' : 'starters'}`;
+  const { sync_state: syncState, last_synced_at: lastSyncedAt } = input.league;
+  let syncLabel: string | undefined;
+  if (syncState === 'error') {
+    syncLabel = "We couldn't refresh this lineup.";
+  } else if (syncState && lastSyncedAt && input.league.platform !== 'manual') {
+    const minutes = Math.max(
+      0,
+      Math.floor(((input.now ?? Date.now()) - Date.parse(lastSyncedAt)) / 60_000),
+    );
+    syncLabel =
+      minutes === 0
+        ? 'This lineup was updated just now.'
+        : `This lineup was updated ${minutes} min ago.`;
+  } else if (syncState === 'stale') {
+    syncLabel = 'This lineup has not been refreshed yet.';
+  }
   return {
+    ...(syncLabel ? { syncLabel } : {}),
+    ...(syncState === 'needs_reauth' ? { needsReauth: true } : {}),
     leagueId: input.league.league_id,
     eyebrow: `FANTASY · ${platformLabel(input.league.platform)}`,
     name: input.league.name,

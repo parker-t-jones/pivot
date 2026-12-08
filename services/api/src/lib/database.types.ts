@@ -212,6 +212,8 @@ export type Database = {
           external_roster_id: string | null
           fallback_roster: Json | null
           id: string
+          last_sync_attempt_at: string | null
+          last_sync_error_code: string | null
           last_synced_at: string | null
           lineup_source: string | null
           manual_lineup_week: number | null
@@ -228,6 +230,8 @@ export type Database = {
           external_roster_id?: string | null
           fallback_roster?: Json | null
           id?: string
+          last_sync_attempt_at?: string | null
+          last_sync_error_code?: string | null
           last_synced_at?: string | null
           lineup_source?: string | null
           manual_lineup_week?: number | null
@@ -244,6 +248,8 @@ export type Database = {
           external_roster_id?: string | null
           fallback_roster?: Json | null
           id?: string
+          last_sync_attempt_at?: string | null
+          last_sync_error_code?: string | null
           last_synced_at?: string | null
           lineup_source?: string | null
           manual_lineup_week?: number | null

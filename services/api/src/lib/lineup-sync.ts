@@ -3,6 +3,7 @@ import type { LineupCacheProvider } from '../cache/index.js';
 import type { FetchedLineup, NormalizedLineupSlot } from '../providers/fantasy-provider.js';
 import { getFantasyProvider } from '../providers/index.js';
 import { ApiError } from './errors.js';
+import { leagueSyncErrorCode } from './league-sync-state.js';
 import { assembleUserLineupCache, type CachePlayerRow } from './lineupCacheAssemble.js';
 import { resolveOpponentStakeSlots, type OpponentStakeSlot } from './opponentStakes.js';
 import { gameIdByTeam } from './rosteredStakes.js';
@@ -94,14 +95,59 @@ export async function syncLeagueLineup(
       `Leagues on platform "${league.platform}" cannot be synced from an external source.`,
     );
   }
-  if (!league.external_league_id || !league.external_roster_id) {
-    throw new ApiError(
-      400,
-      'league_not_connected',
-      'League is missing external league/roster identifiers.',
+  try {
+    if (!league.external_league_id || !league.external_roster_id) {
+      throw new ApiError(
+        400,
+        'league_not_connected',
+        'League is missing external league/roster identifiers.',
+      );
+    }
+    const result = await persistLeagueLineup(
+      deps,
+      {
+        ...league,
+        external_league_id: league.external_league_id,
+        external_roster_id: league.external_roster_id,
+      },
+      context,
+      provider,
     );
+    await recordLeagueSyncAttempt(deps.supabase, league.id, null);
+    return result;
+  } catch (error) {
+    try {
+      await recordLeagueSyncAttempt(deps.supabase, league.id, leagueSyncErrorCode(error));
+    } catch (writeError) {
+      console.error(`Could not record lineup sync failure for league ${league.id}:`, writeError);
+    }
+    throw error;
   }
+}
 
+async function recordLeagueSyncAttempt(
+  supabase: SupabaseServiceClient,
+  leagueId: string,
+  code: string | null,
+): Promise<void> {
+  const completedAt = new Date().toISOString();
+  const { error } = await supabase
+    .from('leagues')
+    .update({
+      last_sync_attempt_at: completedAt,
+      last_sync_error_code: code,
+      ...(code === null ? { last_synced_at: completedAt } : {}),
+    })
+    .eq('id', leagueId);
+  if (error) throw error;
+}
+
+async function persistLeagueLineup(
+  deps: SyncLeagueLineupDeps,
+  league: LeagueRow & { external_league_id: string; external_roster_id: string },
+  context: Pick<LineupSyncContext, 'week' | 'displayPhase'>,
+  provider: NonNullable<ReturnType<typeof getFantasyProvider>>,
+): Promise<SyncLeagueLineupResult> {
   const useRosterFallback = context.displayPhase === 'off' || context.displayPhase === 'pre';
 
   if (useRosterFallback) {
@@ -119,7 +165,6 @@ export async function syncLeagueLineup(
     const { error: updateError } = await deps.supabase
       .from('leagues')
       .update({
-        last_synced_at: new Date().toISOString(),
         lineup_source: 'roster_fallback',
         fallback_roster: playerIds,
       })
@@ -219,7 +264,6 @@ export async function syncLeagueLineup(
   const { error: updateError } = await deps.supabase
     .from('leagues')
     .update({
-      last_synced_at: new Date().toISOString(),
       lineup_source: 'matchup',
       fallback_roster: null,
     })

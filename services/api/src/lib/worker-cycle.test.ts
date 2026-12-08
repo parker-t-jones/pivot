@@ -220,6 +220,34 @@ describe('runWorkerCycle', () => {
     expect(result.failedLeagueCount).toBe(1);
   });
 
+  it.each([5, 6])('reports only above the threshold (%i failures)', async (count) => {
+    getLineupSyncContext.mockResolvedValue({ week: 10, displayPhase: 'regular' });
+    syncLeagueLineup.mockRejectedValue(new Error('sleeper is down'));
+    const supabase = makeSupabase(
+      Array.from({ length: count }, (_, index) => league(String(index))),
+    );
+    const captureException = vi.fn();
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      await runWorkerCycle(
+        { ...caches, supabase, errorReporter: { captureException } },
+        { lastDailySyncAt: null },
+        NOON,
+      );
+      if (count === 6) {
+        expect(captureException).toHaveBeenCalledExactlyOnceWith(expect.any(Error), {
+          platform: 'sleeper',
+          failedLeagues: count,
+        });
+        expect(log).toHaveBeenCalledWith(expect.stringContaining('[lineup-sync-worker] ALERT'));
+      } else {
+        expect(captureException).not.toHaveBeenCalled();
+      }
+    } finally {
+      log.mockRestore();
+    }
+  });
+
   it('carries manual lineups into the current week before syncing Sleeper leagues', async () => {
     getLineupSyncContext.mockResolvedValue({
       week: 11,
