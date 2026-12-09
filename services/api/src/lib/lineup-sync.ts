@@ -1,8 +1,13 @@
 import { orderLineupSlots, parsePreferences } from '@pivot/shared';
 import type { LineupCacheProvider } from '../cache/index.js';
-import type { FetchedLineup, NormalizedLineupSlot } from '../providers/fantasy-provider.js';
+import type {
+  ExternalPlayerIdKind,
+  FetchedLineup,
+  NormalizedLineupSlot,
+} from '../providers/fantasy-provider.js';
 import { getFantasyProvider } from '../providers/index.js';
 import { ApiError } from './errors.js';
+import { leagueSyncErrorCode } from './league-sync-state.js';
 import { assembleUserLineupCache, type CachePlayerRow } from './lineupCacheAssemble.js';
 import { resolveOpponentStakeSlots, type OpponentStakeSlot } from './opponentStakes.js';
 import { gameIdByTeam } from './rosteredStakes.js';
@@ -87,21 +92,69 @@ export async function syncLeagueLineup(
   context: Pick<LineupSyncContext, 'week' | 'displayPhase'>,
 ): Promise<SyncLeagueLineupResult> {
   const provider = getFantasyProvider(league.platform);
-  if (!provider || !provider.supportsSync()) {
+  if (!provider || !provider.supportsSync() || provider.externalIdKind === null) {
     throw new ApiError(
       400,
       'sync_not_supported',
       `Leagues on platform "${league.platform}" cannot be synced from an external source.`,
     );
   }
-  if (!league.external_league_id || !league.external_roster_id) {
-    throw new ApiError(
-      400,
-      'league_not_connected',
-      'League is missing external league/roster identifiers.',
+  const { externalIdKind } = provider;
+  try {
+    if (!league.external_league_id || !league.external_roster_id) {
+      throw new ApiError(
+        400,
+        'league_not_connected',
+        'League is missing external league/roster identifiers.',
+      );
+    }
+    const result = await persistLeagueLineup(
+      deps,
+      {
+        ...league,
+        external_league_id: league.external_league_id,
+        external_roster_id: league.external_roster_id,
+      },
+      context,
+      provider,
+      externalIdKind,
     );
+    await recordLeagueSyncAttempt(deps.supabase, league.id, null);
+    return result;
+  } catch (error) {
+    try {
+      await recordLeagueSyncAttempt(deps.supabase, league.id, leagueSyncErrorCode(error));
+    } catch (writeError) {
+      console.error(`Could not record lineup sync failure for league ${league.id}:`, writeError);
+    }
+    throw error;
   }
+}
 
+async function recordLeagueSyncAttempt(
+  supabase: SupabaseServiceClient,
+  leagueId: string,
+  code: string | null,
+): Promise<void> {
+  const completedAt = new Date().toISOString();
+  const { error } = await supabase
+    .from('leagues')
+    .update({
+      last_sync_attempt_at: completedAt,
+      last_sync_error_code: code,
+      ...(code === null ? { last_synced_at: completedAt } : {}),
+    })
+    .eq('id', leagueId);
+  if (error) throw error;
+}
+
+async function persistLeagueLineup(
+  deps: SyncLeagueLineupDeps,
+  league: LeagueRow & { external_league_id: string; external_roster_id: string },
+  context: Pick<LineupSyncContext, 'week' | 'displayPhase'>,
+  provider: NonNullable<ReturnType<typeof getFantasyProvider>>,
+  externalIdKind: ExternalPlayerIdKind,
+): Promise<SyncLeagueLineupResult> {
   const useRosterFallback = context.displayPhase === 'off' || context.displayPhase === 'pre';
 
   if (useRosterFallback) {
@@ -109,17 +162,18 @@ export async function syncLeagueLineup(
       externalLeagueId: league.external_league_id,
       externalRosterId: league.external_roster_id,
     });
-    const { playerIds, unresolvedIds } = await resolveSleeperIdsToPlayerIds(
+    const { playersByExternalId, unresolvedIds } = await resolveExternalIdsToPlayers(
       deps.supabase,
+      externalIdKind,
       externalIds,
     );
-    logUnresolvedPlayers(league.id, context.week, unresolvedIds, playerIds.length);
-    assertPlayersResolved(externalIds.length, playerIds.length);
+    const playerIds = [...playersByExternalId.values()].map((player) => player.id);
+    assertPlayersResolved(externalIdKind, externalIds.length, playerIds.length);
+    logUnresolvedPlayers(league.id, context.week, unresolvedIds);
 
     const { error: updateError } = await deps.supabase
       .from('leagues')
       .update({
-        last_synced_at: new Date().toISOString(),
         lineup_source: 'roster_fallback',
         fallback_roster: playerIds,
       })
@@ -149,26 +203,22 @@ export async function syncLeagueLineup(
   );
   const normalizedSlots = fetched.slots;
 
-  const sleeperIds = [...new Set(normalizedSlots.map((slot) => slot.externalPlayerId))];
-  const { data: players, error: playersError } = await deps.supabase
-    .from('players')
-    .select('id, sleeper_id, team_id, position')
-    .in('sleeper_id', sleeperIds.length > 0 ? sleeperIds : [IMPOSSIBLE_UUID]);
-  if (playersError) throw playersError;
-
-  const playerBySleeperId = new Map(
-    (players ?? [])
-      .filter((p): p is typeof p & { sleeper_id: string } => p.sleeper_id !== null)
-      .map((p) => [p.sleeper_id, p]),
+  const externalIds = normalizedSlots.map((slot) => slot.externalPlayerId);
+  const { playersByExternalId, unresolvedIds } = await resolveExternalIdsToPlayers(
+    deps.supabase,
+    externalIdKind,
+    externalIds,
   );
+  assertPlayersResolved(externalIdKind, new Set(externalIds).size, playersByExternalId.size);
 
-  // Players that don't resolve to a seeded row are dropped. Fail loud when *every* id
-  // drops (usually means `pnpm seed:players` was never run); partial drops still succeed
-  // and are logged.
-  const unresolvedIds = sleeperIds.filter((sleeperId) => !playerBySleeperId.has(sleeperId));
-  const opponentResolved = await readOpponentForWrite(deps.supabase, league, fetched.opponentSlots);
+  const opponentResolved = await readOpponentForWrite(
+    deps.supabase,
+    league,
+    externalIdKind,
+    fetched.opponentSlots,
+  );
   const rows = normalizedSlots.flatMap((slot) => {
-    const player = playerBySleeperId.get(slot.externalPlayerId);
+    const player = playersByExternalId.get(slot.externalPlayerId);
     if (!player) return [];
     return [
       {
@@ -180,13 +230,10 @@ export async function syncLeagueLineup(
       },
     ];
   });
-  logUnresolvedPlayers(
-    league.id,
-    context.week,
-    [...unresolvedIds, ...(opponentResolved?.unresolvedIds ?? [])],
-    sleeperIds.length - unresolvedIds.length,
-  );
-  assertPlayersResolved(sleeperIds.length, rows.length);
+  logUnresolvedPlayers(league.id, context.week, [
+    ...unresolvedIds,
+    ...(opponentResolved?.unresolvedIds ?? []),
+  ]);
 
   const { data: existingRows, error: existingError } = await deps.supabase
     .from('lineup_slots')
@@ -219,7 +266,6 @@ export async function syncLeagueLineup(
   const { error: updateError } = await deps.supabase
     .from('leagues')
     .update({
-      last_synced_at: new Date().toISOString(),
       lineup_source: 'matchup',
       fallback_roster: null,
     })
@@ -259,31 +305,20 @@ function isSlotList(
 async function readOpponentForWrite(
   supabase: SupabaseServiceClient,
   league: LeagueRow,
+  externalIdKind: ExternalPlayerIdKind,
   lineup: readonly NormalizedLineupSlot[],
 ): Promise<{ slots: OpponentStakeSlot[]; unresolvedIds: string[] } | null> {
   if (!stakesWriteEnabled()) return null;
   try {
-    const sleeperIds = [
-      ...new Set(
-        lineup
-          .filter((slot) => slot.slotType === 'starter' || slot.slotType === 'flex')
-          .map((slot) => slot.externalPlayerId),
-      ),
-    ];
-    if (sleeperIds.length === 0) return { slots: [], unresolvedIds: [] };
-    const { data, error } = await supabase
-      .from('players')
-      .select('id, sleeper_id, team_id, position')
-      .in('sleeper_id', sleeperIds);
-    if (error) throw error;
-    const playersBySleeperId = new Map(
-      (data ?? [])
-        .filter(
-          (player): player is typeof player & { sleeper_id: string } => player.sleeper_id !== null,
-        )
-        .map((player) => [player.sleeper_id, player]),
+    const externalIds = lineup
+      .filter((slot) => slot.slotType === 'starter' || slot.slotType === 'flex')
+      .map((slot) => slot.externalPlayerId);
+    const { playersByExternalId } = await resolveExternalIdsToPlayers(
+      supabase,
+      externalIdKind,
+      externalIds,
     );
-    return resolveOpponentStakeSlots(lineup, playersBySleeperId);
+    return resolveOpponentStakeSlots(lineup, playersByExternalId);
   } catch (err) {
     console.error(formatStakesWriteFailure(league.user_id, league.id, err));
     return null;
@@ -296,14 +331,13 @@ function readFetchedLineup(value: FetchedLineup | readonly NormalizedLineupSlot[
   return { ...value, opponentTeamName: value.opponentTeamName ?? null };
 }
 
-/** Some Sleeper ids missed `players`, but at least one resolved. All-miss stays a 503. */
+/** Report unknown IDs dropped from an otherwise successful sync. */
 function logUnresolvedPlayers(
   leagueId: string,
   week: number,
   unresolvedIds: readonly string[],
-  resolvedCount: number,
 ): void {
-  if (resolvedCount === 0 || unresolvedIds.length === 0) return;
+  if (unresolvedIds.length === 0) return;
   const shown = unresolvedIds.slice(0, 10).join(',');
   console.log(
     `[lineup-sync] unresolved players league=${leagueId.slice(0, 8)} week=${week} count=${unresolvedIds.length} ids=${shown}`,
@@ -315,47 +349,51 @@ function logUnresolvedPlayers(
  * means `pnpm seed:players` hasn't been run (or the DB was reset). A silent empty success
  * is worse than a loud error for connect / `/sync`.
  */
-function assertPlayersResolved(externalCount: number, resolvedCount: number): void {
+function assertPlayersResolved(
+  externalIdKind: ExternalPlayerIdKind,
+  externalCount: number,
+  resolvedCount: number,
+): void {
   if (externalCount > 0 && resolvedCount === 0) {
     throw new ApiError(
       503,
       'players_not_seeded',
-      `Sleeper returned ${externalCount} roster player(s) but none resolved to seeded players. Run \`pnpm seed:players\` (and ensure teams are seeded).`,
+      `None of the ${externalCount} roster IDs of kind "${externalIdKind}" resolved to seeded players. Run \`pnpm seed:players\` (and ensure teams are seeded).`,
       { external_count: externalCount, resolved_count: 0 },
     );
   }
 }
 
-async function resolveSleeperIdsToPlayerIds(
-  supabase: SupabaseServiceClient,
-  sleeperIds: string[],
-): Promise<{ playerIds: string[]; unresolvedIds: string[] }> {
-  const unique = [...new Set(sleeperIds)];
-  if (unique.length === 0) return { playerIds: [], unresolvedIds: [] };
+const EXTERNAL_ID_COLUMNS = {
+  sleeper: 'sleeper_id',
+  espn: 'espn_id',
+  yahoo: 'yahoo_id',
+} as const;
 
-  const { data: players, error } = await supabase
+async function resolveExternalIdsToPlayers(
+  supabase: SupabaseServiceClient,
+  externalIdKind: ExternalPlayerIdKind,
+  externalIds: readonly string[],
+) {
+  const playersByExternalId = new Map<string, { id: string; team_id: string; position: string }>();
+  const unresolvedIds: string[] = [];
+  const unique = [...new Set(externalIds)];
+  if (unique.length === 0) return { playersByExternalId, unresolvedIds };
+
+  const column = EXTERNAL_ID_COLUMNS[externalIdKind];
+  const { data, error } = await supabase
     .from('players')
-    .select('id, sleeper_id')
-    .in('sleeper_id', unique);
+    .select('id, team_id, position, sleeper_id, espn_id, yahoo_id')
+    .in(column, unique);
   if (error) throw error;
 
-  const idBySleeper = new Map(
-    (players ?? [])
-      .filter((p): p is typeof p & { sleeper_id: string } => p.sleeper_id !== null)
-      .map((p) => [p.sleeper_id, p.id]),
-  );
-
-  const unresolvedIds: string[] = [];
-  // Preserve roster order; drop unseeded ids.
-  const playerIds = unique.flatMap((sleeperId) => {
-    const id = idBySleeper.get(sleeperId);
-    if (!id) {
-      unresolvedIds.push(sleeperId);
-      return [];
-    }
-    return [id];
-  });
-  return { playerIds, unresolvedIds };
+  const matches = new Map((data ?? []).map((player) => [player[column], player]));
+  for (const externalId of unique) {
+    const player = matches.get(externalId);
+    if (player) playersByExternalId.set(externalId, player);
+    else unresolvedIds.push(externalId);
+  }
+  return { playersByExternalId, unresolvedIds };
 }
 
 export interface RefreshLineupCacheOptions {
@@ -640,7 +678,7 @@ export interface LineupResponseLeague {
   last_synced_at: string | null;
   lineup_source: string | null;
   fallback_roster: unknown;
-  /** Opponent starters load only when this is `sleeper`. */
+  /** Opponent starters load for platforms that support sync. */
   platform?: string;
   user_id?: string;
   season_year?: number;
@@ -665,7 +703,7 @@ export interface LineupOpponentStarter {
 
 /** This week's opponent starters. Null for manual leagues and when no opponent stakes exist. */
 export interface LineupOpponent {
-  /** Sleeper `metadata.team_name`, or the owner's `display_name`. Null when neither was stored. */
+  /** Provider-supplied opponent team name. Null when no name was stored. */
   team_name: string | null;
   starters: LineupOpponentStarter[];
 }
@@ -689,7 +727,12 @@ async function loadOpponentStarters(
   league: LineupResponseLeague,
   week: number,
 ): Promise<LineupOpponent | null> {
-  if (league.platform !== 'sleeper' || league.user_id == null || league.season_year == null) {
+  if (
+    league.platform == null ||
+    league.user_id == null ||
+    league.season_year == null ||
+    !getFantasyProvider(league.platform)?.supportsSync()
+  ) {
     return null;
   }
 

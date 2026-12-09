@@ -6,6 +6,7 @@ import { requireUser } from '../plugins/auth.js';
 import { demoAccountFixed, userIsDemo } from '../lib/demoAccount.js';
 import { DEMO_LEAGUE_ID, demoLeague, demoLineupResponse } from '../lib/demoFixture.js';
 import { ApiError, throwAsAccountNotFoundIfMissingRow } from '../lib/errors.js';
+import { deriveLeagueSyncState } from '../lib/league-sync-state.js';
 import { getCurrentNflState } from '../lib/nfl-state.js';
 import { getOwnedLeagueOrThrow } from '../lib/get-owned-league.js';
 import { assertStartedPlayersKept } from '../lib/lineupKickoffLock.js';
@@ -95,7 +96,13 @@ const leaguesRoutes: FastifyPluginAsyncZod<LeaguesRoutesOptions> = async (fastif
       const nfl = await getCurrentNflState(fastify);
       const season = Number(nfl.season);
       return {
-        leagues: [demoLeague(Number.isInteger(season) ? season : new Date().getFullYear())],
+        leagues: [
+          {
+            ...demoLeague(Number.isInteger(season) ? season : new Date().getFullYear()),
+            sync_state: 'ok',
+            last_sync_error_code: null,
+          },
+        ],
       };
     }
     const { data, error } = await fastify.supabase
@@ -105,7 +112,14 @@ const leaguesRoutes: FastifyPluginAsyncZod<LeaguesRoutesOptions> = async (fastif
       .order('created_at', { ascending: true });
     if (error) throw error;
 
-    return { leagues: (data ?? []).map(leagueSummary) };
+    const at = now().getTime();
+    return {
+      leagues: (data ?? []).map((league) => ({
+        ...leagueSummary(league),
+        sync_state: deriveLeagueSyncState(league, at),
+        last_sync_error_code: league.last_sync_error_code,
+      })),
+    };
   });
 
   fastify.post(

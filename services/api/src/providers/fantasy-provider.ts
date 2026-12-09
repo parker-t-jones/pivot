@@ -4,11 +4,13 @@ import type { RosterMappingSlot } from './roster-mapping.js';
 /** Normalized lineup slot, agnostic of which platform it came from. */
 export type NormalizedLineupSlot = RosterMappingSlot;
 
+export type ExternalPlayerIdKind = 'sleeper' | 'espn' | 'yahoo';
+
 /** User lineup plus opponent starters from the same platform response. */
 export interface FetchedLineup {
   slots: NormalizedLineupSlot[];
   opponentSlots: NormalizedLineupSlot[];
-  /** Sleeper fantasy team name for the paired roster. Null when there is no opponent. */
+  /** Fantasy team name for the paired roster. Null when there is no opponent. */
   opponentTeamName?: string | null;
 }
 
@@ -43,6 +45,9 @@ export interface LeagueSnapshot {
  */
 export interface FantasyProvider {
   readonly platform: LeaguePlatform;
+
+  /** ID namespace for both matchup slots and static roster IDs. Null for manual leagues. */
+  readonly externalIdKind: ExternalPlayerIdKind | null;
 
   /** False for platforms with no external source to sync from (e.g. manual leagues). */
   supportsSync(): boolean;

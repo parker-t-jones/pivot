@@ -195,6 +195,7 @@ describe('lineup edits rebuild both caches before the caller returns', () => {
   it('Sleeper /sync writes the new player with no worker tick', async () => {
     getFantasyProvider.mockReturnValue({
       supportsSync: () => true,
+      externalIdKind: 'sleeper',
       fetchLineup: vi
         .fn()
         .mockResolvedValue([

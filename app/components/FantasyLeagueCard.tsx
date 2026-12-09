@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { alertAsync } from '../lib/confirm';
 import type { FantasyLeagueCardModel } from '../lib/fantasyLeagueCard';
 import { theme } from '../lib/theme';
 import { TextButton } from './TextButton';
@@ -30,7 +31,7 @@ export function FantasyLeagueCard({
     <View style={styles.card} testID={`fantasy-league-card-${model.leagueId}`}>
       <Pressable
         accessibilityHint={expanded ? 'Hides the lineup.' : 'Shows the lineup.'}
-        accessibilityLabel={`${model.name}, ${model.summary}`}
+        accessibilityLabel={[model.name, model.summary, model.syncLabel].filter(Boolean).join(', ')}
         accessibilityRole="button"
         aria-expanded={expanded}
         onPress={onToggle}
@@ -60,6 +61,7 @@ export function FantasyLeagueCard({
           >
             {model.summary}
           </Text>
+          {model.syncLabel ? <Text style={styles.summary}>{model.syncLabel}</Text> : null}
         </View>
         <Text
           maxFontSizeMultiplier={theme.fontScaleCaps.dense}
@@ -68,6 +70,22 @@ export function FantasyLeagueCard({
           {expanded ? 'Hide' : 'Show'}
         </Text>
       </Pressable>
+      {model.needsReauth ? (
+        <View style={styles.banner}>
+          <Text style={styles.bannerCopy}>
+            Your league connection expired. Reconnect to keep your lineup up to date.
+          </Text>
+          <TextButton
+            label="Reconnect"
+            size="smallStrong"
+            hitArea="padding"
+            onPress={() => {
+              // TODO(#153): Open the provider's reconnect flow.
+              void alertAsync('Reconnect', 'Reconnecting a league is not available yet.');
+            }}
+          />
+        </View>
+      ) : null}
       {expanded ? (
         <View style={styles.body} testID="fantasy-league-card-lineup">
           {children}
@@ -81,6 +99,17 @@ export function FantasyLeagueCard({
 }
 
 const styles = StyleSheet.create({
+  banner: {
+    alignItems: 'flex-start',
+    backgroundColor: theme.colors.dangerMuted,
+    borderRadius: theme.radii.lg,
+    padding: theme.spacing.md,
+  },
+  bannerCopy: {
+    color: theme.colors.textPrimary,
+    fontSize: theme.type.caption.size,
+    lineHeight: theme.type.caption.lineHeight,
+  },
   body: {
     gap: theme.spacing.md,
   },

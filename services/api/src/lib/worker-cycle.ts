@@ -1,5 +1,6 @@
+import type { ErrorReporter } from '@pivot/shared';
 import type { LineupCacheProvider } from '../cache/index.js';
-import { getFantasyProvider } from '../providers/index.js';
+import { getFantasyProvider, getSyncPlatforms } from '../providers/index.js';
 import type { NflStateSource } from './nfl-state.js';
 import {
   getLineupSyncContext,
@@ -9,12 +10,15 @@ import {
 import { carryManualLineups } from './manualLineupWorker.js';
 import type { SupabaseServiceClient } from './supabase.js';
 
-const DAILY_SYNC_INTERVAL_MS = 24 * 60 * 60 * 1000;
+import { DAILY_SYNC_INTERVAL_MS } from './league-sync-state.js';
+
+const PLATFORM_FAILURE_ALERT_THRESHOLD = 5;
 
 export interface WorkerCycleDeps {
   supabase: SupabaseServiceClient;
   lineupCache: LineupCacheProvider;
   nflStateSource: NflStateSource;
+  errorReporter?: ErrorReporter;
 }
 
 export interface WorkerCycleState {
@@ -69,7 +73,7 @@ export async function runWorkerCycle(
       const carried = await carryManualLineups(syncDeps, syncContext.week);
       carriedManualLeagueCount = carried.carriedLeagueCount;
     } catch (carryError) {
-      // Sleeper syncs still run; the next tick retries the carry.
+      // External syncs still run; the next tick retries the carry.
       console.error('Manual lineup carry failed:', carryError);
     }
   }
@@ -77,12 +81,13 @@ export async function runWorkerCycle(
   const { data: leagues, error } = await deps.supabase
     .from('leagues')
     .select('id, user_id, platform, external_league_id, external_roster_id, season_year')
-    .eq('platform', 'sleeper');
+    .in('platform', getSyncPlatforms());
   if (error) throw error;
 
   let syncedLeagueCount = 0;
   let failedLeagueCount = 0;
   const attemptedSnapshots = new Set<string>();
+  const failuresByPlatform = new Map<string, number>();
   for (const league of leagues ?? []) {
     const externalLeagueId = league.external_league_id;
     const provider = getFantasyProvider(league.platform);
@@ -128,8 +133,16 @@ export async function runWorkerCycle(
       syncedLeagueCount++;
     } catch (error_) {
       failedLeagueCount++;
+      failuresByPlatform.set(league.platform, (failuresByPlatform.get(league.platform) ?? 0) + 1);
       console.error(`Lineup sync failed for league ${league.id}:`, error_);
     }
+  }
+
+  for (const [platform, failedLeagues] of failuresByPlatform) {
+    if (failedLeagues <= PLATFORM_FAILURE_ALERT_THRESHOLD) continue;
+    const message = `Lineup sync failed for ${failedLeagues} ${platform} leagues in one cycle.`;
+    console.error(`[lineup-sync-worker] ALERT ${message}`);
+    deps.errorReporter?.captureException(new Error(message), { platform, failedLeagues });
   }
 
   return {

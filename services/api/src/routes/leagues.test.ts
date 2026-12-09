@@ -36,6 +36,8 @@ interface LeagueRow {
   sport: string;
   season_year: number;
   last_synced_at: string | null;
+  last_sync_error_code: string | null;
+  lineup_source: string | null;
   external_league_id: string | null;
   external_owner_id: string | null;
   external_roster_id: string | null;
@@ -90,6 +92,10 @@ class FakeSupabase {
     return {
       select: (_cols: string) => ({
         eq: (col: string, value: string) => ({
+          order: async () => ({
+            data: [...this.leagues.values()].filter((row) => row.user_id === value),
+            error: null,
+          }),
           single: async () => {
             if (col !== 'id') throw new Error(`Unexpected eq column: ${col}`);
             const row = this.leagues.get(value);
@@ -124,6 +130,8 @@ function seedLeague(
     sport: 'nfl',
     season_year: 2026,
     last_synced_at: null,
+    last_sync_error_code: null,
+    lineup_source: null,
     external_league_id: null,
     external_owner_id: null,
     external_roster_id: null,
@@ -132,7 +140,11 @@ function seedLeague(
   };
 }
 
-async function buildTestApp(seed: LeagueRow[], lineupCache = new InMemoryLineupCache()) {
+async function buildTestApp(
+  seed: LeagueRow[],
+  options: { lineupCache?: InMemoryLineupCache; now?: () => Date } = {},
+) {
+  const { lineupCache = new InMemoryLineupCache(), now } = options;
   const fake = new FakeSupabase(seed);
   const fastify = Fastify({ logger: false }).withTypeProvider<ZodTypeProvider>();
   fastify.setValidatorCompiler(validatorCompiler);
@@ -150,9 +162,57 @@ async function buildTestApp(seed: LeagueRow[], lineupCache = new InMemoryLineupC
     gameStateStore: new InMemoryGameStateStore(),
     realtimeSubscriber: new InMemoryRealtimeBus(),
   });
-  await fastify.register(leaguesRoutes);
+  await fastify.register(leaguesRoutes, now ? { now } : {});
   return { fastify, fake };
 }
+
+describe('GET /leagues sync state', () => {
+  it.each([
+    ['sleeper', 'matchup', '2026-12-08T11:50:00Z', null, 'ok'],
+    ['sleeper', 'matchup', '2026-12-08T11:49:59Z', null, 'stale'],
+    ['sleeper', 'roster_fallback', '2026-12-06T12:00:00Z', null, 'ok'],
+    ['sleeper', 'roster_fallback', '2026-12-06T11:59:59Z', null, 'stale'],
+    ['sleeper', null, null, null, 'stale'],
+    ['sleeper', 'matchup', '2026-12-08T11:59:00Z', 'provider_unreachable', 'error'],
+    ['espn', 'matchup', '2026-12-08T11:59:00Z', 'needs_reauth', 'needs_reauth'],
+    ['manual', null, null, null, 'ok'],
+  ] as const)(
+    'derives %s / %s / %s / %s as %s',
+    async (platform, source, syncedAt, errorCode, state) => {
+      const { fastify } = await buildTestApp(
+        [
+          seedLeague({
+            id: SLEEPER_ID,
+            platform,
+            name: 'Test League',
+            lineup_source: source,
+            last_synced_at: syncedAt,
+            last_sync_error_code: errorCode,
+          }),
+        ],
+        { now: () => new Date('2026-12-08T12:00:00Z') },
+      );
+      try {
+        const token = await signToken({ sub: USER_ID, email: 'a@b.com' });
+        const response = await fastify.inject({
+          url: '/leagues',
+          headers: { authorization: `Bearer ${token}` },
+        });
+
+        expect(response.statusCode).toBe(200);
+        expect(response.json().leagues).toEqual([
+          expect.objectContaining({
+            last_synced_at: syncedAt,
+            last_sync_error_code: errorCode,
+            sync_state: state,
+          }),
+        ]);
+      } finally {
+        await fastify.close();
+      }
+    },
+  );
+});
 
 describe('PATCH /leagues/:id', () => {
   let app: Awaited<ReturnType<typeof buildTestApp>>;
@@ -241,7 +301,7 @@ describe('GET /leagues/:id/teams', () => {
       { week: 10, season: '2026', seasonType: 'regular', seasonStartDate: null },
       60,
     );
-    const { fastify, fake } = await buildTestApp([ownerLeague], cache);
+    const { fastify, fake } = await buildTestApp([ownerLeague], { lineupCache: cache });
     try {
       const token = await signToken({ sub: USER_ID, email: 'a@b.com' });
       const response = await fastify.inject({
