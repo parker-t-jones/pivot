@@ -1,5 +1,6 @@
 import type { ErrorReporter } from '@pivot/shared';
 import type { LineupCacheProvider } from '../cache/index.js';
+import { getSyncPlatforms } from '../providers/index.js';
 import type { NflStateSource } from './nfl-state.js';
 import {
   getLineupSyncContext,
@@ -72,7 +73,7 @@ export async function runWorkerCycle(
       const carried = await carryManualLineups(syncDeps, syncContext.week);
       carriedManualLeagueCount = carried.carriedLeagueCount;
     } catch (carryError) {
-      // Sleeper syncs still run; the next tick retries the carry.
+      // External syncs still run; the next tick retries the carry.
       console.error('Manual lineup carry failed:', carryError);
     }
   }
@@ -80,7 +81,7 @@ export async function runWorkerCycle(
   const { data: leagues, error } = await deps.supabase
     .from('leagues')
     .select('id, user_id, platform, external_league_id, external_roster_id')
-    .eq('platform', 'sleeper');
+    .in('platform', getSyncPlatforms());
   if (error) throw error;
 
   let syncedLeagueCount = 0;

@@ -31,6 +31,7 @@ const EMPTY_SLOT_PLAYER_ID = '0';
  */
 export class SleeperProvider implements FantasyProvider {
   readonly platform: LeaguePlatform = 'sleeper';
+  readonly externalIdKind = 'sleeper';
 
   supportsSync(): boolean {
     return true;

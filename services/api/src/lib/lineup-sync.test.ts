@@ -1,6 +1,7 @@
 import { ApiError } from './errors.js';
 import { orderLineupSlots } from '@pivot/shared';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { FantasyProvider } from '../providers/fantasy-provider.js';
 import { opponentSlotsFrom } from '../providers/opponentSlots.js';
 import type { SleeperMatchup } from '../providers/sleeper-client.js';
 import { opponentStakesFor, resolveOpponentStakeSlots } from './opponentStakes.js';
@@ -11,7 +12,16 @@ const { getFantasyProvider } = vi.hoisted(() => ({
   getFantasyProvider: vi.fn(),
 }));
 
-vi.mock('../providers/index.js', () => ({ getFantasyProvider }));
+vi.mock('../providers/index.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../providers/index.js')>();
+  return {
+    ...actual,
+    getFantasyProvider: (platform: string) =>
+      getFantasyProvider.getMockImplementation()
+        ? getFantasyProvider(platform)
+        : actual.getFantasyProvider(platform),
+  };
+});
 
 // Guard clauses short-circuit before touching Supabase or the cache, so a stub that throws
 // if called is enough to prove they're reached first.
@@ -100,9 +110,66 @@ function usersAndLeaguesForRebuild(
   };
 }
 
+function matchupSyncHarness(lookup: () => Promise<unknown>) {
+  const upserts: unknown[] = [];
+  const lineupCache = rebuildAwareLineupCache();
+  const rebuild = usersAndLeaguesForRebuild(TEST_LEAGUE_ID, 'matchup');
+
+  const supabase = {
+    from: (table: string) => {
+      if (table === 'users') return rebuild.users;
+      if (table === 'players') {
+        return {
+          select: () => ({ in: lookup }),
+        };
+      }
+      if (table === 'lineup_slots') {
+        return {
+          select: () => ({
+            eq: () => ({
+              eq: () => {
+                const existing = Promise.resolve({ data: [], error: null });
+                return Object.assign(existing, {
+                  in: () =>
+                    Promise.resolve({
+                      data: [
+                        {
+                          player_id: 'p-qb',
+                          is_star: false,
+                          players: { team_id: 't1', position: 'QB' },
+                        },
+                      ],
+                      error: null,
+                    }),
+                });
+              },
+            }),
+          }),
+          upsert: (rows: unknown) => {
+            upserts.push(rows);
+            return Promise.resolve({ error: null });
+          },
+        };
+      }
+      if (table === 'leagues') {
+        return {
+          ...rebuild.leaguesSelect,
+          update: () => ({
+            eq: () => Promise.resolve({ error: null }),
+          }),
+        };
+      }
+      throw new Error(`unexpected table ${table}`);
+    },
+  } as unknown as SupabaseServiceClient;
+
+  return { supabase, lineupCache, upserts };
+}
+
 describe('syncLeagueLineup', () => {
   afterEach(() => {
     vi.restoreAllMocks();
+    getFantasyProvider.mockReset();
   });
 
   it('rejects platforms that do not support sync (manual)', async () => {
@@ -179,6 +246,7 @@ describe('syncLeagueLineup', () => {
     const fetchLineup = vi.fn();
     getFantasyProvider.mockReturnValue({
       supportsSync: () => true,
+      externalIdKind: 'sleeper',
       fetchRosterPlayers,
       fetchLineup,
     });
@@ -265,6 +333,7 @@ describe('syncLeagueLineup', () => {
   it('fails loud when roster IDs resolve to zero seeded players', async () => {
     getFantasyProvider.mockReturnValue({
       supportsSync: () => true,
+      externalIdKind: 'sleeper',
       fetchRosterPlayers: vi.fn().mockResolvedValue(['sl-qb', 'sl-rb']),
       fetchLineup: vi.fn(),
     });
@@ -297,6 +366,7 @@ describe('syncLeagueLineup', () => {
   it('allows empty external roster (true empty draft) without players_not_seeded', async () => {
     getFantasyProvider.mockReturnValue({
       supportsSync: () => true,
+      externalIdKind: 'sleeper',
       fetchRosterPlayers: vi.fn().mockResolvedValue([]),
       fetchLineup: vi.fn(),
     });
@@ -372,6 +442,7 @@ describe('syncLeagueLineup', () => {
     const fetchRosterPlayers = vi.fn();
     getFantasyProvider.mockReturnValue({
       supportsSync: () => true,
+      externalIdKind: 'sleeper',
       fetchLineup,
       fetchRosterPlayers,
     });
@@ -478,6 +549,7 @@ describe('syncLeagueLineup', () => {
     });
     getFantasyProvider.mockReturnValue({
       supportsSync: () => true,
+      externalIdKind: 'sleeper',
       fetchLineup,
       fetchRosterPlayers: vi.fn(),
     });
@@ -569,68 +641,18 @@ describe('syncLeagueLineup', () => {
     ]);
     getFantasyProvider.mockReturnValue({
       supportsSync: () => true,
+      externalIdKind: 'sleeper',
       fetchLineup,
       fetchRosterPlayers: vi.fn(),
     });
 
-    const upserts: unknown[] = [];
-    const lineupCache = rebuildAwareLineupCache();
-    const rebuild = usersAndLeaguesForRebuild(TEST_LEAGUE_ID, 'matchup');
+    const { supabase, lineupCache, upserts } = matchupSyncHarness(() =>
+      Promise.resolve({
+        data: [{ id: 'p-qb', sleeper_id: 'sl-qb', team_id: 't1', position: 'QB' }],
+        error: null,
+      }),
+    );
     const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
-
-    const supabase = {
-      from: (table: string) => {
-        if (table === 'users') return rebuild.users;
-        if (table === 'players') {
-          return {
-            select: () => ({
-              in: () =>
-                Promise.resolve({
-                  data: [{ id: 'p-qb', sleeper_id: 'sl-qb', team_id: 't1', position: 'QB' }],
-                  error: null,
-                }),
-            }),
-          };
-        }
-        if (table === 'lineup_slots') {
-          return {
-            select: () => ({
-              eq: () => ({
-                eq: () => {
-                  const existing = Promise.resolve({ data: [], error: null });
-                  return Object.assign(existing, {
-                    in: () =>
-                      Promise.resolve({
-                        data: [
-                          {
-                            player_id: 'p-qb',
-                            is_star: false,
-                            players: { team_id: 't1', position: 'QB' },
-                          },
-                        ],
-                        error: null,
-                      }),
-                  });
-                },
-              }),
-            }),
-            upsert: (rows: unknown) => {
-              upserts.push(rows);
-              return Promise.resolve({ error: null });
-            },
-          };
-        }
-        if (table === 'leagues') {
-          return {
-            ...rebuild.leaguesSelect,
-            update: () => ({
-              eq: () => Promise.resolve({ error: null }),
-            }),
-          };
-        }
-        throw new Error(`unexpected table ${table}`);
-      },
-    } as unknown as SupabaseServiceClient;
 
     const result = await syncLeagueLineup(
       { supabase, lineupCache: lineupCache as never },
@@ -650,6 +672,73 @@ describe('syncLeagueLineup', () => {
     ]);
     expect(log).toHaveBeenCalledWith(
       '[lineup-sync] unresolved players league=11111111 week=1 count=1 ids=sl-idp',
+    );
+    log.mockRestore();
+  });
+
+  it.each([
+    { label: 'partial', ids: ['12345', 'unknown-defense'], allUnknown: false },
+    { label: 'all-unknown', ids: ['unknown-defense'], allUnknown: true },
+  ])('handles a fake ESPN provider with $label resolution', async ({ ids, allUnknown }) => {
+    const provider: FantasyProvider = {
+      platform: 'espn',
+      externalIdKind: 'espn',
+      supportsSync: () => true,
+      fetchLineup: vi.fn().mockResolvedValue({
+        slots: ids.map((id) => ({
+          externalPlayerId: id,
+          slotType: 'starter',
+          positionInLineup: id === '12345' ? 'QB' : 'DEF',
+        })),
+        opponentSlots: [],
+      }),
+      fetchRosterPlayers: vi.fn(),
+    };
+    getFantasyProvider.mockReturnValue(provider);
+    const lookup = vi.fn().mockResolvedValue({
+      data: allUnknown ? [] : [{ id: 'p-qb', espn_id: '12345', team_id: 't1', position: 'QB' }],
+      error: null,
+    });
+
+    const { supabase, lineupCache, upserts } = matchupSyncHarness(lookup);
+    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+
+    const sync = syncLeagueLineup(
+      { supabase, lineupCache: lineupCache as never },
+      makeLeague({ platform: 'espn' }),
+      { week: 1, displayPhase: 'regular' },
+    );
+
+    expect(getFantasyProvider).toHaveBeenCalledWith('espn');
+    if (allUnknown) {
+      await expect(sync).rejects.toMatchObject({
+        statusCode: 503,
+        code: 'players_not_seeded',
+        message: expect.stringContaining('"espn"'),
+      });
+      expect(lookup).toHaveBeenCalledWith('espn_id', ids);
+      expect(upserts).toHaveLength(0);
+      expect(lineupCache.setLineupCache).not.toHaveBeenCalled();
+      return;
+    }
+    await expect(sync).resolves.toMatchObject({ slotCount: 1 });
+    expect(lookup).toHaveBeenCalledWith('espn_id', ids);
+    expect(lineupCache.setLineupCache).toHaveBeenCalledWith(
+      'user-1',
+      1,
+      expect.objectContaining({ playerToTeam: new Map([['p-qb', 't1']]) }),
+    );
+    expect(upserts[0]).toEqual([
+      {
+        league_id: TEST_LEAGUE_ID,
+        week: 1,
+        player_id: 'p-qb',
+        slot_type: 'starter',
+        position_in_lineup: 'QB',
+      },
+    ]);
+    expect(log).toHaveBeenCalledWith(
+      '[lineup-sync] unresolved players league=11111111 week=1 count=1 ids=unknown-defense',
     );
     log.mockRestore();
   });
