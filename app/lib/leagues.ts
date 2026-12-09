@@ -1,6 +1,8 @@
 import { apiClient } from './apiClient';
 import type { PlayerTeamMap, TeamRef } from './teamDisplay';
 
+export type LeagueSyncState = 'ok' | 'stale' | 'error' | 'needs_reauth';
+
 /** `GET /leagues` list entry (Section 9). */
 export interface LeagueSummary {
   league_id: string;
@@ -9,6 +11,9 @@ export interface LeagueSummary {
   sport: string;
   season_year: number;
   last_synced_at: string | null;
+  /** Absent on older servers and on league mutation responses. */
+  sync_state?: LeagueSyncState;
+  last_sync_error_code?: string | null;
 }
 
 export interface LineupSlotPlayer {

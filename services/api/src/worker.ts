@@ -1,5 +1,7 @@
+import { initSentry } from '@pivot/shared';
 import { createLineupCacheProvider } from './cache/index.js';
 import { env } from './env.js';
+import { LINEUP_POLL_INTERVAL_MS } from './lib/league-sync-state.js';
 import { createSupabaseServiceClient } from './lib/supabase.js';
 import { sleeperClient } from './providers/sleeper-client.js';
 import { runWorkerCycle, type WorkerCycleState } from './lib/worker-cycle.js';
@@ -24,12 +26,15 @@ if (blocked !== null) {
   process.exit(1);
 }
 
-const POLL_INTERVAL_MS = 5 * 60 * 1000;
-
 const deps = {
   supabase: createSupabaseServiceClient(env),
   lineupCache: createLineupCacheProvider(env),
   nflStateSource: sleeperClient,
+  errorReporter: initSentry({
+    dsn: env.SENTRY_DSN,
+    environment: process.env['NODE_ENV'] ?? 'development',
+    serviceName: 'worker',
+  }),
 };
 
 let state: WorkerCycleState = { lastDailySyncAt: null };
@@ -56,4 +61,4 @@ async function tick(): Promise<void> {
 }
 
 await tick();
-setInterval(tick, POLL_INTERVAL_MS);
+setInterval(tick, LINEUP_POLL_INTERVAL_MS);

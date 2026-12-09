@@ -4,12 +4,15 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  fantasyLeagueCardModel,
   resetLeagueExpansionForTests,
   useLeagueExpansion,
   type FantasyLeagueCardModel,
 } from '../lib/fantasyLeagueCard';
 import { FantasyLeagueCard } from './FantasyLeagueCard';
 
+const { alertAsync } = vi.hoisted(() => ({ alertAsync: vi.fn() }));
+vi.mock('../lib/confirm', () => ({ alertAsync }));
 vi.mock('react-native', () => import('react-native-web'));
 
 const MODEL: FantasyLeagueCardModel = {
@@ -23,14 +26,16 @@ const MODEL: FantasyLeagueCardModel = {
 function Harness({
   onSeeFullLineup,
   children,
+  model = MODEL,
 }: {
   onSeeFullLineup: () => void;
   children: ReactNode;
+  model?: FantasyLeagueCardModel;
 }) {
   const expansion = useLeagueExpansion();
   return createElement(FantasyLeagueCard, {
     expanded: expansion.isExpanded(MODEL.leagueId),
-    model: MODEL,
+    model,
     onSeeFullLineup,
     onToggle: () => expansion.toggle(MODEL.leagueId),
     children,
@@ -60,11 +65,12 @@ describe('FantasyLeagueCard', () => {
     host.remove();
   });
 
-  function render(onSeeFullLineup = vi.fn()): void {
+  function render(onSeeFullLineup = vi.fn(), model = MODEL): void {
     act(() => {
       root.render(
         createElement(Harness, {
           onSeeFullLineup,
+          model,
           children: createElement('span', { 'data-testid': 'lineup-row' }, 'Amon-Ra St. Brown'),
         }),
       );
@@ -80,6 +86,40 @@ describe('FantasyLeagueCard', () => {
     );
     expect(host.querySelector('[data-testid="lineup-row"]')).toBeNull();
     expect(host.textContent).not.toContain('See full lineup');
+  });
+
+  it.each([
+    ['ok', 'This lineup was updated 3 min ago.'],
+    ['error', "We couldn't refresh this lineup."],
+    ['needs_reauth', 'This lineup was updated 3 min ago.'],
+  ] as const)('renders sync status for %s while collapsed', (syncState, label) => {
+    const model = fantasyLeagueCardModel({
+      league: {
+        league_id: MODEL.leagueId,
+        name: MODEL.name,
+        platform: 'sleeper',
+        sync_state: syncState,
+        last_synced_at: '2026-12-08T12:00:00Z',
+      },
+      now: Date.parse('2026-12-08T12:03:00Z'),
+      slots: [],
+      liveTeams: new Set(),
+    });
+    render(vi.fn(), model);
+
+    expect(host.textContent).toContain(label);
+    const reconnect = host.querySelector('[aria-label="Reconnect"]');
+    if (syncState === 'needs_reauth') {
+      expect(host.textContent).toContain('Your league connection expired.');
+      click(reconnect);
+      expect(alertAsync).toHaveBeenCalledWith(
+        'Reconnect',
+        'Reconnecting a league is not available yet.',
+      );
+      expect(host.querySelector('[data-testid="lineup-row"]')).toBeNull();
+    } else {
+      expect(reconnect).toBeNull();
+    }
   });
 
   it('expands in place on tap, and collapses again', () => {

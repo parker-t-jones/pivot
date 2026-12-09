@@ -1,3 +1,4 @@
+import { ApiError } from './errors.js';
 import { orderLineupSlots } from '@pivot/shared';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { FantasyProvider } from '../providers/fantasy-provider.js';
@@ -217,6 +218,29 @@ describe('syncLeagueLineup', () => {
     ).rejects.toMatchObject({ statusCode: 400, code: 'league_not_connected' });
   });
 
+  it('records a failed provider attempt without advancing the last success', async () => {
+    const providerError = new ApiError(502, 'sleeper_api_error', 'Private upstream text');
+    getFantasyProvider.mockReturnValue({
+      supportsSync: () => true,
+      fetchLineup: vi.fn().mockRejectedValue(providerError),
+    });
+    const eq = vi.fn().mockResolvedValue({ error: null });
+    const update = vi.fn(() => ({ eq }));
+    const supabase = { from: () => ({ update }) } as unknown as SupabaseServiceClient;
+
+    await expect(
+      syncLeagueLineup({ supabase, lineupCache: unusedLineupCache }, makeLeague(), {
+        week: 5,
+        displayPhase: 'regular',
+      }),
+    ).rejects.toBe(providerError);
+    expect(update).toHaveBeenCalledExactlyOnceWith({
+      last_sync_attempt_at: expect.any(String),
+      last_sync_error_code: 'provider_unreachable',
+    });
+    expect(eq).toHaveBeenCalledWith('id', TEST_LEAGUE_ID);
+  });
+
   it('off/pre uses fetchRosterPlayers and writes fallback_roster, not lineup_slots', async () => {
     const fetchRosterPlayers = vi.fn().mockResolvedValue(['sl-qb', 'sl-rb']);
     const fetchLineup = vi.fn();
@@ -285,6 +309,11 @@ describe('syncLeagueLineup', () => {
     expect(leagueUpdates[0]).toMatchObject({
       lineup_source: 'roster_fallback',
       fallback_roster: ['p-qb', 'p-rb'],
+    });
+    expect(leagueUpdates[1]).toEqual({
+      last_sync_attempt_at: expect.any(String),
+      last_sync_error_code: null,
+      last_synced_at: expect.any(String),
     });
     expect(lineupCache.setLineupCache).toHaveBeenCalledWith(
       'user-1',
