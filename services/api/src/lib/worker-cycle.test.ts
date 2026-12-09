@@ -10,6 +10,16 @@ const { carryManualLineups } = vi.hoisted(() => ({ carryManualLineups: vi.fn() }
 vi.mock('./lineup-sync.js', () => ({ getLineupSyncContext, syncLeagueLineup }));
 vi.mock('./manualLineupWorker.js', () => ({ carryManualLineups }));
 
+const sleeper = vi.hoisted(() => ({
+  getLeague: vi.fn(),
+  getLeagueRosters: vi.fn(),
+  getLeagueUsers: vi.fn(),
+  getLeagueMatchups: vi.fn(),
+}));
+vi.mock('../providers/sleeper-client.js', () => ({ sleeperClient: sleeper }));
+
+const replaceSnapshot = vi.fn();
+
 const { runWorkerCycle } = await import('./worker-cycle.js');
 
 interface FakeLeagueRow {
@@ -18,10 +28,12 @@ interface FakeLeagueRow {
   platform: string;
   external_league_id: string | null;
   external_roster_id: string | null;
+  season_year: number;
 }
 
 function makeSupabase(leagues: FakeLeagueRow[]): SupabaseServiceClient {
   return {
+    rpc: replaceSnapshot,
     from: () => ({
       select: () => ({
         in: (_column: string, platforms: string[]) =>
@@ -41,6 +53,7 @@ const league = (id: string): FakeLeagueRow => ({
   platform: 'sleeper',
   external_league_id: `ext-${id}`,
   external_roster_id: '1',
+  season_year: 2026,
 });
 
 describe('runWorkerCycle', () => {
@@ -48,9 +61,12 @@ describe('runWorkerCycle', () => {
   const caches = { lineupCache: {} as never, nflStateSource: unreachableNflStateSource };
 
   beforeEach(() => {
-    getLineupSyncContext.mockReset();
-    syncLeagueLineup.mockReset();
-    carryManualLineups.mockReset();
+    vi.resetAllMocks();
+    sleeper.getLeague.mockResolvedValue({ roster_positions: ['QB', 'FLEX', 'BN'] });
+    sleeper.getLeagueRosters.mockResolvedValue([]);
+    sleeper.getLeagueUsers.mockResolvedValue([]);
+    sleeper.getLeagueMatchups.mockResolvedValue([]);
+    replaceSnapshot.mockResolvedValue({ error: null });
     carryManualLineups.mockResolvedValue({ carriedLeagueCount: 0, failedLeagueCount: 0 });
   });
 
@@ -76,6 +92,77 @@ describe('runWorkerCycle', () => {
       { week: 10, displayPhase: 'regular' },
     );
     expect(result.nextState).toEqual({ lastDailySyncAt: NOON });
+  });
+
+  it('fetches and saves one snapshot per external league per cycle for two users', async () => {
+    getLineupSyncContext.mockResolvedValue({ week: 10, displayPhase: 'regular' });
+    sleeper.getLeagueRosters.mockResolvedValue([
+      { roster_id: 1, owner_id: 'owner-1' },
+      { roster_id: 2, owner_id: null },
+    ]);
+    sleeper.getLeagueUsers.mockResolvedValue([
+      { user_id: 'owner-1', display_name: 'Pat', metadata: { team_name: 'Pat’s team' } },
+    ]);
+    sleeper.getLeagueMatchups.mockResolvedValue([
+      { roster_id: 1, matchup_id: 3, starters: ['qb', 'flex'], players: ['qb', 'flex', 'bench'] },
+      { roster_id: 2, matchup_id: 3, starters: ['0', '0'] },
+    ]);
+    const first = league('a');
+    const second = {
+      ...league('b'),
+      external_league_id: first.external_league_id,
+      external_roster_id: '2',
+    };
+    const deps = { ...caches, supabase: makeSupabase([first, second]) };
+
+    await runWorkerCycle(deps, { lastDailySyncAt: null }, NOON);
+
+    for (const method of Object.values(sleeper)) expect(method).toHaveBeenCalledTimes(1);
+    expect(syncLeagueLineup).toHaveBeenCalledTimes(2);
+    expect(replaceSnapshot).toHaveBeenCalledExactlyOnceWith('replace_fantasy_league_snapshot', {
+      p_platform: 'sleeper',
+      p_external_league_id: first.external_league_id,
+      p_season_year: 2026,
+      p_week: 10,
+      p_matchups: [{ matchupId: '3', teamIds: ['1', '2'] }],
+      p_teams: [
+        {
+          external_team_id: '1',
+          name: 'Pat’s team',
+          owner_external_id: 'owner-1',
+          owner_display_name: 'Pat',
+          starters: [
+            { externalPlayerId: 'qb', slotType: 'starter', positionInLineup: 'QB' },
+            { externalPlayerId: 'flex', slotType: 'flex', positionInLineup: 'FLEX' },
+          ],
+        },
+        {
+          external_team_id: '2',
+          name: 'Team 2',
+          owner_external_id: null,
+          owner_display_name: null,
+          starters: [],
+        },
+      ],
+    });
+
+    await runWorkerCycle(deps, { lastDailySyncAt: null }, NOON);
+    expect(sleeper.getLeagueRosters).toHaveBeenCalledTimes(2);
+    expect(replaceSnapshot).toHaveBeenCalledTimes(2);
+  });
+
+  it('attempts a failed snapshot only once without blocking either user lineup', async () => {
+    getLineupSyncContext.mockResolvedValue({ week: 10, displayPhase: 'regular' });
+    sleeper.getLeagueRosters.mockRejectedValue(new Error('Sleeper unavailable'));
+    const first = league('a');
+    const second = { ...league('b'), external_league_id: first.external_league_id };
+    const deps = { ...caches, supabase: makeSupabase([first, second]) };
+
+    const result = await runWorkerCycle(deps, { lastDailySyncAt: null }, NOON);
+
+    expect(sleeper.getLeagueRosters).toHaveBeenCalledTimes(1);
+    expect(replaceSnapshot).not.toHaveBeenCalled();
+    expect(result.syncedLeagueCount).toBe(2);
   });
 
   it('syncs when display_phase is post', async () => {

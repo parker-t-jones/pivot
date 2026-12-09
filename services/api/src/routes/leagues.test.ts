@@ -46,6 +46,7 @@ interface LeagueRow {
 
 class FakeSupabase {
   readonly leagues: Map<string, LeagueRow>;
+  readonly snapshotFilters = new Map<string, string | number>();
 
   constructor(seed: LeagueRow[]) {
     this.leagues = new Map(seed.map((row) => [row.id, row]));
@@ -64,6 +65,26 @@ class FakeSupabase {
           }),
         }),
       };
+    }
+    if (table === 'fantasy_league_snapshots') {
+      const query = {
+        eq: (col: string, value: string | number) => {
+          this.snapshotFilters.set(col, value);
+          return query;
+        },
+        order: () => query,
+        maybeSingle: async () => ({
+          data: {
+            matchups: [{ matchupId: '3', teamIds: ['1', '2'] }],
+            fantasy_league_teams: [
+              { external_team_id: '1', name: 'First team', starters: [] },
+              { external_team_id: '2', name: 'Other team', starters: [] },
+            ],
+          },
+          error: null,
+        }),
+      };
+      return { select: () => query };
     }
     if (table !== 'leagues') {
       throw new Error(`Unexpected table in test fixture: ${table}`);
@@ -119,7 +140,11 @@ function seedLeague(
   };
 }
 
-async function buildTestApp(seed: LeagueRow[], now?: () => Date) {
+async function buildTestApp(
+  seed: LeagueRow[],
+  options: { lineupCache?: InMemoryLineupCache; now?: () => Date } = {},
+) {
+  const { lineupCache = new InMemoryLineupCache(), now } = options;
   const fake = new FakeSupabase(seed);
   const fastify = Fastify({ logger: false }).withTypeProvider<ZodTypeProvider>();
   fastify.setValidatorCompiler(validatorCompiler);
@@ -132,7 +157,7 @@ async function buildTestApp(seed: LeagueRow[], now?: () => Date) {
   });
   await fastify.register(servicesPlugin, {
     supabase: fake as unknown as SupabaseServiceClient,
-    lineupCache: new InMemoryLineupCache(),
+    lineupCache,
     nflStateSource: unreachableNflStateSource,
     gameStateStore: new InMemoryGameStateStore(),
     realtimeSubscriber: new InMemoryRealtimeBus(),
@@ -165,7 +190,7 @@ describe('GET /leagues sync state', () => {
             last_sync_error_code: errorCode,
           }),
         ],
-        () => new Date('2026-12-08T12:00:00Z'),
+        { now: () => new Date('2026-12-08T12:00:00Z') },
       );
       try {
         const token = await signToken({ sub: USER_ID, email: 'a@b.com' });
@@ -258,5 +283,66 @@ describe('PATCH /leagues/:id', () => {
     });
     expect(response.statusCode).toBe(404);
     expect(response.json().error.code).toBe('league_not_found');
+  });
+});
+
+describe('GET /leagues/:id/teams', () => {
+  const ownerLeague = seedLeague({
+    id: SLEEPER_ID,
+    platform: 'sleeper',
+    name: 'Shared league',
+    external_league_id: 'sleeper-league',
+    external_roster_id: '2',
+  });
+
+  it('returns the shared teams and matchups and marks the caller’s roster', async () => {
+    const cache = new InMemoryLineupCache();
+    await cache.setNflState(
+      { week: 10, season: '2026', seasonType: 'regular', seasonStartDate: null },
+      60,
+    );
+    const { fastify, fake } = await buildTestApp([ownerLeague], { lineupCache: cache });
+    try {
+      const token = await signToken({ sub: USER_ID, email: 'a@b.com' });
+      const response = await fastify.inject({
+        url: `/leagues/${SLEEPER_ID}/teams`,
+        headers: { authorization: `Bearer ${token}` },
+      });
+
+      expect(response.statusCode).toBe(200);
+      expect(response.json()).toEqual({
+        league_id: SLEEPER_ID,
+        week: 10,
+        teams: [
+          { external_team_id: '1', name: 'First team', starters: [], is_my_team: false },
+          { external_team_id: '2', name: 'Other team', starters: [], is_my_team: true },
+        ],
+        matchups: [{ matchupId: '3', teamIds: ['1', '2'] }],
+      });
+      expect(Object.fromEntries(fake.snapshotFilters)).toEqual({
+        platform: 'sleeper',
+        external_league_id: 'sleeper-league',
+        season_year: 2026,
+        week: 10,
+      });
+    } finally {
+      await fastify.close();
+    }
+  });
+
+  it('returns 404 before reading snapshots for a user without that league', async () => {
+    const { fastify, fake } = await buildTestApp([ownerLeague]);
+    try {
+      const token = await signToken({ sub: 'other-user', email: 'other@b.com' });
+      const response = await fastify.inject({
+        url: `/leagues/${SLEEPER_ID}/teams`,
+        headers: { authorization: `Bearer ${token}` },
+      });
+
+      expect(response.statusCode).toBe(404);
+      expect(fake.snapshotFilters.size).toBe(0);
+    } finally {
+      await fastify.close();
+    }
   });
 });

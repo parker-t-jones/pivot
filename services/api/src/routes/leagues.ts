@@ -368,6 +368,47 @@ const leaguesRoutes: FastifyPluginAsyncZod<LeaguesRoutesOptions> = async (fastif
   );
 
   fastify.get(
+    '/leagues/:id/teams',
+    { schema: { params: z.object({ id: z.string().uuid() }) } },
+    async (request) => {
+      const user = requireUser(request);
+      const league = await getOwnedLeagueOrThrow(fastify.supabase, user.id, request.params.id);
+      const notFound = () =>
+        new ApiError(
+          404,
+          'league_snapshot_not_found',
+          'No team snapshot is available for this league.',
+        );
+      if (!league.external_league_id) throw notFound();
+
+      const { week } = await getCurrentNflState(fastify);
+      const { data: snapshot, error } = await fastify.supabase
+        .from('fantasy_league_snapshots')
+        .select(
+          'matchups, fantasy_league_teams(external_team_id, name, owner_external_id, owner_display_name, starters)',
+        )
+        .eq('platform', league.platform)
+        .eq('external_league_id', league.external_league_id)
+        .eq('season_year', league.season_year)
+        .eq('week', week)
+        .order('external_team_id', { referencedTable: 'fantasy_league_teams' })
+        .maybeSingle();
+      if (error) throw error;
+      if (!snapshot) throw notFound();
+
+      return {
+        league_id: league.id,
+        week,
+        teams: snapshot.fantasy_league_teams.map((team) => ({
+          ...team,
+          is_my_team: team.external_team_id === league.external_roster_id,
+        })),
+        matchups: snapshot.matchups,
+      };
+    },
+  );
+
+  fastify.get(
     '/leagues/:id/lineup',
     {
       schema: {

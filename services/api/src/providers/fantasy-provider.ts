@@ -25,6 +25,19 @@ export interface FetchRosterPlayersInput {
   externalRosterId: string;
 }
 
+export type FetchLeagueSnapshotInput = Pick<FetchLineupInput, 'externalLeagueId' | 'week'>;
+
+export interface LeagueSnapshot {
+  teams: {
+    externalTeamId: string;
+    name: string;
+    ownerExternalId: string | null;
+    ownerDisplayName: string | null;
+  }[];
+  matchups: { matchupId: string; teamIds: [string, string] }[];
+  starters: Record<string, NormalizedLineupSlot[]>;
+}
+
 /**
  * Swap-ready boundary for fantasy platforms (PLAN.md Section 2). `SleeperProvider` and
  * `ManualProvider` implement this in v1; ESPN/Yahoo/NFL Fantasy providers slot in later
@@ -38,6 +51,9 @@ export interface FantasyProvider {
 
   /** False for platforms with no external source to sync from (e.g. manual leagues). */
   supportsSync(): boolean;
+
+  /** Fetches every team and its weekly starters and matchup, when available. */
+  fetchLeagueSnapshot?(input: FetchLeagueSnapshotInput): Promise<LeagueSnapshot>;
 
   /** Fetches and normalizes a league roster's lineup for a given week (matchup-scoped). */
   fetchLineup(input: FetchLineupInput): Promise<FetchedLineup>;

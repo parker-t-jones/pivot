@@ -1185,11 +1185,19 @@ Follow-up to the stream synchronization research above. The padded-delay model i
 | `DELETE` | `/leagues/:id`                       | Delete league                                                                                                          |
 | `PATCH`  | `/leagues/:id`                       | Rename manual league (`{ name }`; `manual_league_only` for Sleeper)                                                    |
 | `POST`   | `/leagues/:id/sync`                  | Force refresh from Sleeper                                                                                             |
+| `GET`    | `/leagues/:id/teams`                 | Get shared teams, starters, and matchups for the current week                                                         |
 | `GET`    | `/leagues/:id/lineup?week={w}`       | Get lineup for week                                                                                                    |
 | `PUT`    | `/leagues/:id/lineup`                | Replace lineup for week                                                                                                |
 | `GET`    | `/players/search?q={q}&position={p}` | Player autocomplete via `search_players` RPC (word-prefix AND across tokens; team city/name/abbrev only on `DEF` rows) |
 | `POST`   | `/leagues/:id/stars`                 | Set star players                                                                                                       |
 
+
+For `GET /leagues/:id/teams`, use the caller's connected league ID from `GET /leagues`.
+The response contains `league_id`, `week`, `teams`, and `matchups`. Each team contains its
+external team ID, name, nullable owner ID and display name, normalized `starters`, and
+`is_my_team`. Each matchup contains `matchupId` and a pair of `teamIds` from the same snapshot.
+The API returns 404 when the caller lacks the connection or the worker has yet to store a snapshot
+for that week. Sleeper teams can have empty starter lists before weekly lineups are available.
 
 `GET /leagues/:id/lineup` **response:**
 

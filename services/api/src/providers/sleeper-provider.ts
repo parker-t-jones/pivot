@@ -3,12 +3,14 @@ import { ApiError } from '../lib/errors.js';
 import type {
   FantasyProvider,
   FetchedLineup,
+  FetchLeagueSnapshotInput,
   FetchLineupInput,
   FetchRosterPlayersInput,
+  LeagueSnapshot,
   NormalizedLineupSlot,
 } from './fantasy-provider.js';
 import { opponentRosterIdFrom, opponentSlotsFrom } from './opponentSlots.js';
-import { opponentTeamNameForOwner } from './sleeperOpponentName.js';
+import { opponentTeamNameForOwner, sleeperOpponentTeamName } from './sleeperOpponentName.js';
 import { mapRosterToLineupSlots } from './roster-mapping.js';
 import { sleeperClient, type SleeperMatchup, type SleeperRoster } from './sleeper-client.js';
 
@@ -121,6 +123,54 @@ export class SleeperProvider implements FantasyProvider {
     return { slots, opponentSlots, opponentTeamName };
   }
 
+  async fetchLeagueSnapshot({
+    externalLeagueId,
+    week,
+  }: FetchLeagueSnapshotInput): Promise<LeagueSnapshot> {
+    const [league, rosters, users, matchups] = await Promise.all([
+      sleeperClient.getLeague(externalLeagueId),
+      sleeperClient.getLeagueRosters(externalLeagueId),
+      sleeperClient.getLeagueUsers(externalLeagueId),
+      week > 0 ? loadMatchups(externalLeagueId, week, true) : [],
+    ]);
+
+    const usersById = new Map(users.map((user) => [user.user_id, user]));
+    const teams = rosters.map((roster) => {
+      const owner = roster.owner_id == null ? undefined : usersById.get(roster.owner_id);
+      return {
+        externalTeamId: String(roster.roster_id),
+        name: sleeperOpponentTeamName(owner) ?? `Team ${roster.roster_id}`,
+        ownerExternalId: roster.owner_id,
+        ownerDisplayName: owner?.display_name?.trim() || null,
+      };
+    });
+
+    const matchupByRoster = new Map(matchups.map((row) => [String(row.roster_id), row]));
+    const pairedTeams = new Map<number, string[]>();
+    const starters: LeagueSnapshot['starters'] = {};
+    for (const { externalTeamId } of teams) {
+      const matchup = matchupByRoster.get(externalTeamId);
+      starters[externalTeamId] = mapRosterToLineupSlots(
+        league.roster_positions,
+        matchup?.starters ?? [],
+        null,
+      );
+      if (matchup?.matchup_id != null) {
+        const pair = pairedTeams.get(matchup.matchup_id) ?? [];
+        pair.push(externalTeamId);
+        pairedTeams.set(matchup.matchup_id, pair);
+      }
+    }
+    const pairings: LeagueSnapshot['matchups'] = [];
+    for (const [matchupId, teamIds] of pairedTeams) {
+      const [home, away] = teamIds;
+      if (teamIds.length === 2 && home !== undefined && away !== undefined) {
+        pairings.push({ matchupId: String(matchupId), teamIds: [home, away] });
+      }
+    }
+    return { teams, matchups: pairings, starters };
+  }
+
   /** Static roster player IDs — no week / starter scoping (off/pre `display_phase`). */
   async fetchRosterPlayers(input: FetchRosterPlayersInput): Promise<string[]> {
     const roster = await getOwnedRoster(input.externalLeagueId, input.externalRosterId);
@@ -168,9 +218,15 @@ async function readOpponentTeamName(
 }
 
 /** One matchups request. A 404 is an empty week, the same as the old fallback trigger. */
-async function loadMatchups(externalLeagueId: string, week: number): Promise<SleeperMatchup[]> {
+async function loadMatchups(
+  externalLeagueId: string,
+  week: number,
+  allowMissing = false,
+): Promise<SleeperMatchup[]> {
   try {
-    const matchups = await sleeperClient.getLeagueMatchups(externalLeagueId, week);
+    const matchups = allowMissing
+      ? await sleeperClient.getLeagueMatchups(externalLeagueId, week, { allowMissing })
+      : await sleeperClient.getLeagueMatchups(externalLeagueId, week);
     return Array.isArray(matchups) ? matchups : [];
   } catch (error) {
     if (error instanceof ApiError && error.statusCode === 404) return [];
