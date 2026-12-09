@@ -99,6 +99,7 @@ export async function syncLeagueLineup(
       `Leagues on platform "${league.platform}" cannot be synced from an external source.`,
     );
   }
+  const { externalIdKind } = provider;
   try {
     if (!league.external_league_id || !league.external_roster_id) {
       throw new ApiError(
@@ -116,6 +117,7 @@ export async function syncLeagueLineup(
       },
       context,
       provider,
+      externalIdKind,
     );
     await recordLeagueSyncAttempt(deps.supabase, league.id, null);
     return result;
@@ -151,8 +153,8 @@ async function persistLeagueLineup(
   league: LeagueRow & { external_league_id: string; external_roster_id: string },
   context: Pick<LineupSyncContext, 'week' | 'displayPhase'>,
   provider: NonNullable<ReturnType<typeof getFantasyProvider>>,
+  externalIdKind: ExternalPlayerIdKind,
 ): Promise<SyncLeagueLineupResult> {
-  const { externalIdKind } = provider;
   const useRosterFallback = context.displayPhase === 'off' || context.displayPhase === 'pre';
 
   if (useRosterFallback) {
