@@ -273,7 +273,7 @@ async function loadSlots(
 }
 
 /**
- * Replace this league's OPPONENT_ROSTERED stakes for one week. Sleeper only.
+ * Replace a synced league's OPPONENT_ROSTERED stakes for one week.
  * An empty `slots` list deletes that set. No-ops when `STAKES_WRITE` is off.
  * A failure is logged and swallowed so the roster sync still succeeds.
  */
@@ -291,11 +291,11 @@ export async function writeThroughOpponentStakes(
   try {
     const { data: league, error: leagueError } = await supabase
       .from('leagues')
-      .select('id, user_id, platform, season_year')
+      .select('id, user_id, season_year')
       .eq('id', leagueId)
       .maybeSingle();
     if (leagueError) throw leagueError;
-    if (!league || league.platform !== 'sleeper') return;
+    if (!league) return;
 
     userId = league.user_id;
     const { data: games, error: gamesError } = await supabase

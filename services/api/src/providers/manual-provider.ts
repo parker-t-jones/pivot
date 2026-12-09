@@ -14,6 +14,7 @@ import type {
  */
 export class ManualProvider implements FantasyProvider {
   readonly platform: LeaguePlatform = 'manual';
+  readonly externalIdKind = null;
 
   supportsSync(): boolean {
     return false;

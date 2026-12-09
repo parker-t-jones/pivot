@@ -24,7 +24,11 @@ function makeSupabase(leagues: FakeLeagueRow[]): SupabaseServiceClient {
   return {
     from: () => ({
       select: () => ({
-        eq: () => Promise.resolve({ data: leagues, error: null }),
+        in: (_column: string, platforms: string[]) =>
+          Promise.resolve({
+            data: leagues.filter((league) => platforms.includes(league.platform)),
+            error: null,
+          }),
       }),
     }),
   } as unknown as SupabaseServiceClient;

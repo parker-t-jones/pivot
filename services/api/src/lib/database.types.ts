@@ -367,6 +367,7 @@ export type Database = {
           sleeper_id: string | null
           sportradar_id: string | null
           team_id: string
+          yahoo_id: string | null
         }
         Insert: {
           active?: boolean
@@ -379,6 +380,7 @@ export type Database = {
           sleeper_id?: string | null
           sportradar_id?: string | null
           team_id: string
+          yahoo_id?: string | null
         }
         Update: {
           active?: boolean
@@ -391,6 +393,7 @@ export type Database = {
           sleeper_id?: string | null
           sportradar_id?: string | null
           team_id?: string
+          yahoo_id?: string | null
         }
         Relationships: [
           {

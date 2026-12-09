@@ -139,6 +139,7 @@ describe('toPlayerRow', () => {
       active: true,
       jersey_number: 15,
       espn_id: null,
+      yahoo_id: null,
     });
   });
 
@@ -149,6 +150,14 @@ describe('toPlayerRow', () => {
     expect(toPlayerRow(makePlayer({ espn_id: '3139477' }), teamIdByAbbreviation)?.espn_id).toBe(
       '3139477',
     );
+  });
+
+  it('normalizes a Yahoo ID from the Sleeper dump and drops invalid values', () => {
+    expect(toPlayerRow(makePlayer({ yahoo_id: 123 }), teamIdByAbbreviation)?.yahoo_id).toBe('123');
+    expect(toPlayerRow(makePlayer({ yahoo_id: ' 123 ' }), teamIdByAbbreviation)?.yahoo_id).toBe(
+      '123',
+    );
+    expect(toPlayerRow(makePlayer({ yahoo_id: 0 }), teamIdByAbbreviation)?.yahoo_id).toBeNull();
   });
 
   it('resolves through the team abbreviation override map', () => {
@@ -199,6 +208,7 @@ describe('buildDefensePlayerRows', () => {
         active: true,
         jersey_number: null,
         espn_id: null,
+        yahoo_id: null,
       },
       {
         sleeper_id: 'KC',
@@ -209,6 +219,7 @@ describe('buildDefensePlayerRows', () => {
         active: true,
         jersey_number: null,
         espn_id: null,
+        yahoo_id: null,
       },
     ]);
   });

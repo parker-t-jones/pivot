@@ -62,12 +62,12 @@ export function opponentStakesFor(
 }
 
 /**
- * Drop opponent slots whose Sleeper id is not in `players`. Those ids are unresolved
+ * Drop opponent slots whose external ID is not in `players`. Those ids are unresolved
  * and belong in the existing lineup-sync log; they are not a failed sync by themselves.
  */
 export function resolveOpponentStakeSlots(
   lineup: readonly { externalPlayerId: string; slotType: string; positionInLineup: string }[],
-  playersBySleeperId: ReadonlyMap<string, { id: string; team_id: string; position: string }>,
+  playersByExternalId: ReadonlyMap<string, { id: string; team_id: string; position: string }>,
 ): { slots: OpponentStakeSlot[]; unresolvedIds: string[] } {
   const unresolvedIds: string[] = [];
   const seen = new Set<string>();
@@ -77,7 +77,7 @@ export function resolveOpponentStakeSlots(
     if (!ACTIVE_SLOT_TYPES.has(slot.slotType)) continue;
     if (seen.has(slot.externalPlayerId)) continue;
     seen.add(slot.externalPlayerId);
-    const player = playersBySleeperId.get(slot.externalPlayerId);
+    const player = playersByExternalId.get(slot.externalPlayerId);
     if (!player) {
       unresolvedIds.push(slot.externalPlayerId);
       continue;

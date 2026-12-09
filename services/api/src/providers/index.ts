@@ -4,6 +4,9 @@ import { SleeperProvider } from './sleeper-provider.js';
 
 const sleeperProvider = new SleeperProvider();
 const manualProvider = new ManualProvider();
+const providers = new Map<string, FantasyProvider>(
+  [sleeperProvider, manualProvider].map((provider) => [provider.platform, provider]),
+);
 
 /**
  * ESPN/Yahoo/NFL Fantasy platforms are recognized by `leagues.platform` but have no provider
@@ -11,18 +14,18 @@ const manualProvider = new ManualProvider();
  * Postgres CHECK constraint, not a generated DB enum type — see generated `database.types.ts`.
  */
 export function getFantasyProvider(platform: string): FantasyProvider | null {
-  switch (platform) {
-    case 'sleeper':
-      return sleeperProvider;
-    case 'manual':
-      return manualProvider;
-    default:
-      return null;
-  }
+  return providers.get(platform) ?? null;
+}
+
+export function getSyncPlatforms(): string[] {
+  return [...providers.values()]
+    .filter((provider) => provider.supportsSync())
+    .map((provider) => provider.platform);
 }
 
 export { sleeperProvider, manualProvider };
 export type {
+  ExternalPlayerIdKind,
   FantasyProvider,
   FetchLineupInput,
   FetchRosterPlayersInput,
