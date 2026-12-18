@@ -1,13 +1,20 @@
-import { createHash } from 'node:crypto';
+import { createHmac, randomBytes } from 'node:crypto';
 
 export type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 
-export function pseudonym(value: string | number): string {
-  return (
+/**
+ * Builds a keyed pseudonym function. ESPN league IDs are small integers and names are guessable,
+ * so an unkeyed hash could be reversed by brute force. HMAC with a secret key keeps aliases stable
+ * within one run (so references still line up) but unrecoverable from committed fixtures.
+ */
+export function createPseudonym(key: Buffer): (value: string | number) => string {
+  return (value) =>
     'redacted-' +
-    createHash('sha256').update(String(value).toLowerCase()).digest('hex').slice(0, 24)
-  );
+    createHmac('sha256', key).update(String(value).toLowerCase()).digest('hex').slice(0, 24);
 }
+
+// A fresh key per process, held only in memory: never written to fixtures, logs, or the summary.
+export const pseudonym = createPseudonym(randomBytes(32));
 
 export function isObject(value: Json | undefined): value is Record<string, Json> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);

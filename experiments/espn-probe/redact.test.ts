@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { pseudonym, redactResponse } from './redact.js';
+import { createHash, randomBytes } from 'node:crypto';
+import { createPseudonym, pseudonym, redactResponse } from './redact.js';
 
 describe('redactResponse', () => {
   it('pseudonymizes names and matches owner, member, and league references across views', () => {
@@ -92,5 +93,20 @@ describe('redactResponse', () => {
       espn_s2: pseudonym('sample-token'),
     });
     expect(redactResponse(unknown, '987654')).toBe(pseudonym(unknown));
+  });
+
+  it('uses a secret per-run key so aliases cannot be recovered by hashing candidate IDs', () => {
+    const league = '123456';
+    const unkeyed = 'redacted-' + createHash('sha256').update(league).digest('hex').slice(0, 24);
+    expect(pseudonym(league)).not.toBe(unkeyed);
+    expect(pseudonym(league)).toBe(pseudonym(league));
+
+    const runA = createPseudonym(randomBytes(32));
+    const runB = createPseudonym(randomBytes(32));
+    expect(runA(league)).toBe(runA(league));
+    expect(runA(league)).not.toBe(runB(league));
+
+    const output = JSON.stringify(redactResponse({ id: Number(league), leagueId: league }, league));
+    expect(output).not.toContain(league);
   });
 });
