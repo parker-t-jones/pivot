@@ -20,7 +20,8 @@ import {
 } from '../lib/lineup-sync.js';
 import { deleteLeagueStakes, writeThroughLeagueStakes } from '../lib/stakesWriteThrough.js';
 import { onLeagueConnected, onLeagueDisconnected } from '../lib/watched-leagues.js';
-import { sleeperProvider } from '../providers/index.js';
+import { espnEnabled } from '../providers/espn-client.js';
+import { espnProvider, sleeperProvider } from '../providers/index.js';
 
 const SLOT_TYPES = ['starter', 'bench', 'flex', 'idp'] as const;
 
@@ -137,100 +138,137 @@ const leaguesRoutes: FastifyPluginAsyncZod<LeaguesRoutesOptions> = async (fastif
       const connection = await sleeperProvider.resolveLeagueConnection(sleeper_username, league_id);
       const userId = requireUser(request).id;
 
-      // Select-then-update/insert — not upsert/onConflict. The uniqueness backstop is a
-      // *partial* unique index (WHERE external_league_id IS NOT NULL), which Postgres cannot
-      // match via supabase-js's column-only onConflict string (42P10).
-      const { data: existing, error: existingError } = await fastify.supabase
-        .from('leagues')
-        .select('*')
-        .eq('user_id', userId)
-        .eq('platform', 'sleeper')
-        .eq('external_league_id', connection.externalLeagueId)
-        .maybeSingle();
-      if (existingError) throw existingError;
-
-      const { data: userRow, error: userTierError } = await fastify.supabase
-        .from('users')
-        .select('subscription_tier')
-        .eq('id', userId)
-        .single();
-      if (userTierError) throwAsAccountNotFoundIfMissingRow(userTierError);
-      const subscriptionTier = userRow.subscription_tier;
-
-      let league = existing;
-      if (league) {
-        const { data: updated, error: updateError } = await fastify.supabase
-          .from('leagues')
-          .update({
-            name: connection.name,
-            season_year: connection.seasonYear,
-            external_owner_id: connection.externalOwnerId,
-            external_roster_id: connection.externalRosterId,
-          })
-          .eq('id', league.id)
-          .select('*')
-          .single();
-        if (updateError) throw updateError;
-        league = updated;
-      } else {
-        await assertCanConnectLeague(fastify.supabase, userId);
-        const { data: inserted, error: insertError } = await fastify.supabase
-          .from('leagues')
-          .insert({
-            user_id: userId,
-            platform: 'sleeper',
-            external_league_id: connection.externalLeagueId,
-            external_owner_id: connection.externalOwnerId,
-            external_roster_id: connection.externalRosterId,
-            name: connection.name,
-            sport: 'nfl',
-            season_year: connection.seasonYear,
-          })
-          .select('*')
-          .single();
-
-        if (insertError) {
-          // Race: concurrent connect slipped past the SELECT and hit the partial unique index.
-          if (insertError.code === '23505') {
-            const { data: raced, error: racedError } = await fastify.supabase
-              .from('leagues')
-              .select('*')
-              .eq('user_id', userId)
-              .eq('platform', 'sleeper')
-              .eq('external_league_id', connection.externalLeagueId)
-              .single();
-            if (racedError) throw racedError;
-            league = raced;
-          } else {
-            throw insertError;
-          }
-        } else {
-          league = inserted;
-        }
-      }
-
-      // Same guarded sync as POST /leagues/:id/sync (roster fallback when display_phase is
-      // off/pre). Best-effort wrap so connect still 201s on transient provider failures.
-      try {
-        const syncContext = await getLineupSyncContext({
-          supabase: fastify.supabase,
-          lineupCache: fastify.lineupCache,
-          nflStateSource: fastify.nflStateSource,
-        });
-        await syncLeagueLineup(
-          { supabase: fastify.supabase, lineupCache: fastify.lineupCache },
-          league,
-          { week: syncContext.week, displayPhase: syncContext.displayPhase },
-        );
-      } catch (syncError) {
-        fastify.log.warn({ err: syncError, leagueId: league.id }, 'Initial Sleeper sync failed');
-      }
-
-      await onLeagueConnected(fastify.supabase, userId, league.id, subscriptionTier);
-
-      return reply.status(201).send(leagueSummary(league));
+      return reply.status(201).send(await connect(userId, 'sleeper', connection));
     },
   );
+
+  async function espnSeason(userId: string) {
+    if (!espnEnabled(userId)) throw new ApiError(404, 'feature_disabled', 'ESPN is unavailable.');
+    return Number((await getCurrentNflState(fastify)).season);
+  }
+  const numericId = z.string().regex(/^[1-9]\d{0,15}$/);
+  fastify.get(
+    '/espn/leagues/:leagueId/teams',
+    { schema: { params: z.object({ leagueId: numericId }) } },
+    async (request) => {
+      return espnProvider.listTeams(
+        request.params.leagueId,
+        await espnSeason(requireUser(request).id),
+      );
+    },
+  );
+  fastify.post(
+    '/leagues/espn',
+    { schema: { body: z.object({ league_id: numericId, team_id: numericId }).strict() } },
+    async (request, reply) => {
+      const userId = requireUser(request).id;
+      const { league_id, team_id } = request.body;
+      const connection = await espnProvider.resolveLeagueConnection(
+        league_id,
+        team_id,
+        await espnSeason(userId),
+      );
+      return reply.status(201).send(await connect(userId, 'espn', connection));
+    },
+  );
+  async function connect(
+    userId: string,
+    platform: 'sleeper' | 'espn',
+    connection: Awaited<ReturnType<typeof espnProvider.resolveLeagueConnection>>,
+  ) {
+    // Select-then-update/insert — not upsert/onConflict. The uniqueness backstop is a
+    // *partial* unique index (WHERE external_league_id IS NOT NULL), which Postgres cannot
+    // match via supabase-js's column-only onConflict string (42P10).
+    const { data: existing, error: existingError } = await fastify.supabase
+      .from('leagues')
+      .select('*')
+      .eq('user_id', userId)
+      .eq('platform', platform)
+      .eq('external_league_id', connection.externalLeagueId)
+      .maybeSingle();
+    if (existingError) throw existingError;
+
+    const { data: userRow, error: userTierError } = await fastify.supabase
+      .from('users')
+      .select('subscription_tier')
+      .eq('id', userId)
+      .single();
+    if (userTierError) throwAsAccountNotFoundIfMissingRow(userTierError);
+    const subscriptionTier = userRow.subscription_tier;
+
+    let league = existing;
+    if (league) {
+      const { data: updated, error: updateError } = await fastify.supabase
+        .from('leagues')
+        .update({
+          name: connection.name,
+          season_year: connection.seasonYear,
+          external_owner_id: connection.externalOwnerId,
+          external_roster_id: connection.externalRosterId,
+        })
+        .eq('id', league.id)
+        .select('*')
+        .single();
+      if (updateError) throw updateError;
+      league = updated;
+    } else {
+      await assertCanConnectLeague(fastify.supabase, userId);
+      const { data: inserted, error: insertError } = await fastify.supabase
+        .from('leagues')
+        .insert({
+          user_id: userId,
+          platform,
+          external_league_id: connection.externalLeagueId,
+          external_owner_id: connection.externalOwnerId,
+          external_roster_id: connection.externalRosterId,
+          name: connection.name,
+          sport: 'nfl',
+          season_year: connection.seasonYear,
+        })
+        .select('*')
+        .single();
+
+      if (insertError) {
+        // Race: concurrent connect slipped past the SELECT and hit the partial unique index.
+        if (insertError.code === '23505') {
+          const { data: raced, error: racedError } = await fastify.supabase
+            .from('leagues')
+            .select('*')
+            .eq('user_id', userId)
+            .eq('platform', platform)
+            .eq('external_league_id', connection.externalLeagueId)
+            .single();
+          if (racedError) throw racedError;
+          league = raced;
+        } else {
+          throw insertError;
+        }
+      } else {
+        league = inserted;
+      }
+    }
+
+    // Same guarded sync as POST /leagues/:id/sync (roster fallback when display_phase is
+    // off/pre). Best-effort wrap so connect still 201s on transient provider failures.
+    try {
+      const syncContext = await getLineupSyncContext({
+        supabase: fastify.supabase,
+        lineupCache: fastify.lineupCache,
+        nflStateSource: fastify.nflStateSource,
+      });
+      await syncLeagueLineup(
+        { supabase: fastify.supabase, lineupCache: fastify.lineupCache },
+        league,
+        { week: syncContext.week, displayPhase: syncContext.displayPhase },
+      );
+    } catch (syncError) {
+      fastify.log.warn({ err: syncError, leagueId: league.id }, 'Initial league sync failed');
+    }
+
+    await onLeagueConnected(fastify.supabase, userId, league.id, subscriptionTier);
+
+    return leagueSummary(league);
+  }
 
   fastify.post(
     '/leagues/manual',

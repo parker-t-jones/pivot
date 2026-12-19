@@ -29,6 +29,7 @@ import { resolveWatchedLeagueIds, updateWatchedLeagueIds } from './watched-leagu
 export type LineupSource = 'matchup' | 'roster_fallback';
 
 export interface LeagueRow {
+  season_year?: number;
   id: string;
   user_id: string;
   /** `string`, not `LeaguePlatform` — see `providers/index.ts` for why. */
@@ -91,7 +92,7 @@ export async function syncLeagueLineup(
   league: LeagueRow,
   context: Pick<LineupSyncContext, 'week' | 'displayPhase'>,
 ): Promise<SyncLeagueLineupResult> {
-  const provider = getFantasyProvider(league.platform);
+  const provider = getFantasyProvider(league.platform, league.user_id);
   if (!provider || !provider.supportsSync() || provider.externalIdKind === null) {
     throw new ApiError(
       400,
@@ -160,6 +161,7 @@ async function persistLeagueLineup(
   if (useRosterFallback) {
     const externalIds = await provider.fetchRosterPlayers({
       externalLeagueId: league.external_league_id,
+      ...(league.season_year ? { seasonYear: league.season_year } : {}),
       externalRosterId: league.external_roster_id,
     });
     const { playersByExternalId, unresolvedIds } = await resolveExternalIdsToPlayers(
@@ -197,6 +199,7 @@ async function persistLeagueLineup(
   const fetched = readFetchedLineup(
     await provider.fetchLineup({
       externalLeagueId: league.external_league_id,
+      ...(league.season_year ? { seasonYear: league.season_year } : {}),
       externalRosterId: league.external_roster_id,
       week: context.week,
     }),
@@ -731,7 +734,7 @@ async function loadOpponentStarters(
     league.platform == null ||
     league.user_id == null ||
     league.season_year == null ||
-    !getFantasyProvider(league.platform)?.supportsSync()
+    !getFantasyProvider(league.platform, league.user_id)?.supportsSync()
   ) {
     return null;
   }

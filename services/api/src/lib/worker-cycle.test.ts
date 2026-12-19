@@ -70,6 +70,28 @@ describe('runWorkerCycle', () => {
     carryManualLineups.mockResolvedValue({ carriedLeagueCount: 0, failedLeagueCount: 0 });
   });
 
+  it('only syncs ESPN snapshots and lineups for allowlisted users', async () => {
+    vi.stubEnv('FEATURE_ESPN', 'user-a');
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => Response.json({ seasonId: 2026, settings: { name: 'League' }, teams: [] })),
+    );
+    try {
+      getLineupSyncContext.mockResolvedValue({ week: 10, displayPhase: 'regular' });
+      const supabase = makeSupabase(['a', 'b'].map((id) => ({ ...league(id), platform: 'espn' })));
+      await runWorkerCycle({ ...caches, supabase }, { lastDailySyncAt: NOON }, NOON);
+      expect(fetch).toHaveBeenCalledTimes(1);
+      expect(syncLeagueLineup).toHaveBeenCalledExactlyOnceWith(
+        expect.anything(),
+        expect.objectContaining({ id: 'a' }),
+        expect.anything(),
+      );
+    } finally {
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('syncs every tick when display_phase is regular, regardless of lastDailySyncAt', async () => {
     getLineupSyncContext.mockResolvedValue({
       week: 10,

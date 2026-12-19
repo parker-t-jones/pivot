@@ -1,3 +1,4 @@
+import { espnEnabled } from '../providers/espn-client.js';
 import {
   alertDelaySecondsSchema,
   parsePreferences,
@@ -90,7 +91,10 @@ function meResponse(user: UserRowForMe, appPresence: AppPresenceRow[]) {
       service: row.service,
       has_subscription: row.has_subscription,
     })),
-    features: { bets: betsEnabledForUser(user.id) },
+    features: {
+      bets: betsEnabledForUser(user.id),
+      ...(espnEnabled(user.id) && !user.is_demo ? { espn: true } : {}),
+    },
     is_demo: user.is_demo === true,
   };
 }

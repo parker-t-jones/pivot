@@ -16,10 +16,10 @@ vi.mock('../providers/index.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../providers/index.js')>();
   return {
     ...actual,
-    getFantasyProvider: (platform: string) =>
+    getFantasyProvider: (platform: string, userId?: string) =>
       getFantasyProvider.getMockImplementation()
-        ? getFantasyProvider(platform)
-        : actual.getFantasyProvider(platform),
+        ? getFantasyProvider(platform, userId)
+        : actual.getFantasyProvider(platform, userId),
   };
 });
 
@@ -709,7 +709,7 @@ describe('syncLeagueLineup', () => {
       { week: 1, displayPhase: 'regular' },
     );
 
-    expect(getFantasyProvider).toHaveBeenCalledWith('espn');
+    expect(getFantasyProvider).toHaveBeenCalledWith('espn', makeLeague().user_id);
     if (allUnknown) {
       await expect(sync).rejects.toMatchObject({
         statusCode: 503,

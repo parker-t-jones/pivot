@@ -1,3 +1,5 @@
+import { createTcpRedis } from './runner/tcpRedis.js';
+import { configureEspn } from './providers/espn-runtime.js';
 import { initSentry } from '@pivot/shared';
 import { createLineupCacheProvider } from './cache/index.js';
 import { env } from './env.js';
@@ -26,9 +28,14 @@ if (blocked !== null) {
   process.exit(1);
 }
 
+const redis =
+  env.CACHE_DRIVER === 'redis' && env.REDIS_URL
+    ? createTcpRedis(env.REDIS_URL, 'worker')
+    : undefined;
+configureEspn(env, redis);
 const deps = {
   supabase: createSupabaseServiceClient(env),
-  lineupCache: createLineupCacheProvider(env),
+  lineupCache: createLineupCacheProvider(env, redis),
   nflStateSource: sleeperClient,
   errorReporter: initSentry({
     dsn: env.SENTRY_DSN,

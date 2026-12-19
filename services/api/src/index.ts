@@ -1,9 +1,17 @@
+import { initSentry } from '@pivot/shared';
+import { espnEnabled } from './providers/espn-client.js';
 import { env } from './env.js';
 import { loadFeatureBets } from './lib/features.js';
 import { warnIfWebPushDisabled } from './lib/vapidConfig.js';
 import { memoryCacheRefusal, productionRedisRefusal } from './runner/redisGuard.js';
 import { buildServer } from './server.js';
 
+if (espnEnabled())
+  initSentry({
+    dsn: env.SENTRY_DSN,
+    environment: process.env['NODE_ENV'] ?? 'development',
+    serviceName: 'api',
+  });
 loadFeatureBets(env.FEATURE_BETS);
 warnIfWebPushDisabled(env);
 
