@@ -1,3 +1,5 @@
+import { LeagueTeamPicker } from '../../components/LeagueTeamPicker';
+import { LoadingState } from '../../components/LoadingState';
 import type { FollowingOption } from '@pivot/shared/preferences';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
@@ -24,6 +26,9 @@ import { useLeaguesGate } from '../../contexts/LeaguesGateContext';
 import { useUpgradeSheet } from '../../contexts/UpgradeSheetContext';
 import { ApiRequestError } from '../../lib/apiClient';
 import {
+  fetchEspnTeams,
+  connectEspnLeague,
+  type LeagueTeams,
   connectManualLeague,
   connectSleeperLeague,
   fetchLineup,
@@ -37,7 +42,7 @@ import { fetchMe, patchPreferences, FREE_MAX_MANUAL_LINEUP_SLOTS } from '../../l
 import { promptUpgradeForCapError } from '../../lib/upgradePrompt';
 import { theme } from '../../lib/theme';
 
-type Mode = 'loading' | 'following' | 'choose' | 'sleeper' | 'manual';
+type Mode = 'loading' | 'following' | 'choose' | 'sleeper' | 'espn' | 'manual';
 
 const FOLLOWING_LABELS: Record<FollowingOption, string> = {
   fantasy: 'Fantasy team',
@@ -67,22 +72,25 @@ export default function ConnectTeamScreen() {
   });
   const [following, setFollowing] = useState<FollowingOption[]>([]);
 
+  const [espn, setEspn] = useState(false);
   useEffect(() => {
-    if (mode !== 'loading') return;
+    if (params.provider === 'manual' || params.provider === 'sleeper') return;
     let cancelled = false;
     void fetchMe()
       .then((me) => {
         if (cancelled) return;
+        setEspn(me.features?.espn === true);
+        if (!onboarding) return;
         // Existing users (already answered, or onboarding from before this shipped) skip it.
         setMode(me.preferences.following.length === 0 ? 'following' : 'choose');
       })
       .catch(() => {
-        if (!cancelled) setMode('choose');
+        if (!cancelled && onboarding) setMode('choose');
       });
     return () => {
       cancelled = true;
     };
-  }, [mode]);
+  }, [onboarding, params.provider]);
 
   const onConnected = async () => {
     // Await server list before navigate — no optimistic count bump (avoids count/list divergence).
@@ -121,7 +129,9 @@ export default function ConnectTeamScreen() {
           }}
         />
       ) : mode === 'choose' ? (
-        <ChooseProvider following={following} onChoose={setMode} />
+        <ChooseProvider espn={espn} following={following} onChoose={setMode} />
+      ) : mode === 'espn' && espn ? (
+        <ConnectEspn onConnected={onConnected} manual={() => setMode('manual')} />
       ) : mode === 'sleeper' ? (
         <ConnectSleeper onConnected={onConnected} />
       ) : (
@@ -189,16 +199,19 @@ function WhatAreYouFollowing({
 }
 
 function ChooseProvider({
+  espn,
   following,
   onChoose,
 }: {
+  espn: boolean;
   following: FollowingOption[];
   onChoose: (mode: Mode) => void;
 }) {
   const router = useRouter();
 
-  type PathKey = 'sleeper' | 'manual' | 'pick';
+  type PathKey = 'sleeper' | 'espn' | 'manual' | 'pick';
   const paths: Record<PathKey, { label: string; onPress: () => void; secondary?: boolean }> = {
+    espn: { label: 'Connect ESPN', onPress: () => onChoose('espn') },
     sleeper: { label: 'Connect Sleeper', onPress: () => onChoose('sleeper') },
     manual: { label: 'Add manually', onPress: () => onChoose('manual'), secondary: true },
     // Always the full-screen route here — this screen is a stack sibling of the tabs, never
@@ -214,14 +227,15 @@ function ChooseProvider({
   // until #12 ships and the server reports import as configured.
   const order: PathKey[] = [];
   for (const option of following) {
-    if (option === 'fantasy') order.push('sleeper', 'manual');
+    if (option === 'fantasy') order.push('sleeper', 'espn', 'manual');
     else order.push('pick');
   }
-  for (const key of ['sleeper', 'manual', 'pick'] as const) {
+  for (const key of ['sleeper', 'espn', 'manual', 'pick'] as const) {
     if (!order.includes(key)) order.push(key);
   }
   const seen = new Set<PathKey>();
   const orderedKeys = order.filter((key) => {
+    if (key === 'espn' && !espn) return false;
     if (seen.has(key)) return false;
     seen.add(key);
     return true;
@@ -501,3 +515,87 @@ const styles = StyleSheet.create({
     marginTop: theme.spacing.md,
   },
 });
+
+function ConnectEspn({
+  onConnected,
+  manual,
+}: {
+  onConnected: () => Promise<void>;
+  manual: () => void;
+}) {
+  const { openUpgrade } = useUpgradeSheet();
+  const [input, setInput] = useState('');
+  const [result, setResult] = useState<LeagueTeams | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [isPrivate, setPrivate] = useState(false);
+  const value = input.trim();
+  const id = /^[1-9]\d{0,15}$/.test(value)
+    ? value
+    : /[?&]leagueId=([1-9]\d{0,15})(?:[&#]|$)/i.exec(value)?.[1];
+  async function submit(team?: string) {
+    if (!id || busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      if (team) {
+        await connectEspnLeague(id, team);
+        await onConnected();
+      } else {
+        const response = await fetchEspnTeams(id);
+        if (response.teams.length) setResult(response);
+        else setError('This league has no teams yet.');
+      }
+    } catch (e) {
+      if (e instanceof ApiRequestError && e.code === 'espn_league_private') setPrivate(true);
+      else if (!promptUpgradeForCapError(e, openUpgrade))
+        setError(
+          e instanceof ApiRequestError
+            ? e.message
+            : 'Pivot could not connect to ESPN. Please try again.',
+        );
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <View style={styles.content}>
+      <Text style={styles.title}>{result && !isPrivate ? 'Pick your team' : 'Connect ESPN'}</Text>
+      {busy ? (
+        <LoadingState message="Pivot is reading your league." />
+      ) : isPrivate ? (
+        <>
+          <ErrorState message="This ESPN league is private, so Pivot can't read it. Your commissioner can make it viewable to the public in League Settings, or you can enter your lineup manually." />
+          <PrimaryButton label="Enter lineup manually" onPress={manual} />
+        </>
+      ) : result ? (
+        <>
+          <Text style={styles.subtitle}>{result.league.name}</Text>
+          <LeagueTeamPicker teams={result.teams} onSelect={submit} />
+        </>
+      ) : (
+        <>
+          <Text style={styles.subtitle}>Paste your ESPN league URL or enter your league ID.</Text>
+          <TextField
+            value={input}
+            onChangeText={setInput}
+            autoCapitalize="none"
+            placeholder="League URL or ID"
+          />
+          <PrimaryButton label="Find teams" disabled={!id} onPress={() => submit()} />
+        </>
+      )}
+      {error ? <ErrorState message={error} /> : null}
+      {(result || isPrivate) && !busy ? (
+        <TextButton
+          label="Try another league"
+          onPress={() => {
+            setPrivate(false);
+            setError('');
+            setResult(null);
+          }}
+        />
+      ) : null}
+    </View>
+  );
+}

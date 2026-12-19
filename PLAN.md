@@ -185,7 +185,7 @@ rights, alongside `EmbeddedStreamPlaybackSource`.
 Every external boundary in v1 is hidden behind an interface so Phase 2 swaps are local changes:
 
 - `PlaybackSource` interface — `DeepLinkPlaybackSource` is the only source registered in v1; `AirPlayPlaybackSource` is implemented but dormant and `ChromecastPlaybackSource` stays a stub (see the rights constraint above); `EmbeddedStreamPlaybackSource` added in Phase 2. The boundary still earned its keep: retiring a source turned out to be a one-line registry change.
-- `FantasyProvider` interface — `SleeperProvider` and `ManualProvider` in v1; ESPN, Yahoo, NFL Fantasy added later (see Section 14 → Multi-platform fantasy for per-provider integration feasibility).
+- `FantasyProvider` interface — `SleeperProvider` and `ManualProvider` in v1; public ESPN leagues available by allowlist, Yahoo deferred (see Section 14 → Multi-platform fantasy for per-provider integration feasibility).
 - `BroadcastResolver` interface — which streaming service is airing a given game.
 
 When new implementations are added, the rest of the codebase doesn't change.
@@ -2420,51 +2420,15 @@ decision before it is an engineering one.
 
 ### Multi-platform fantasy
 
-v1 ships Sleeper + manual entry only. Sleeper was chosen first because its API
-is public, keyless, and username-addressable (`/v1/user/{username}/leagues/...`)
-— a new provider like that is trivial behind the existing `FantasyProvider`
-interface (Section 6). The other two platforms are NOT like Sleeper, and are
-listed here in rough order of integration feasibility:
+Sleeper and manual entry are available to everyone. Public ESPN Fantasy leagues
+use the same TypeScript `FantasyProvider` interface behind `FEATURE_ESPN`.
+An allowlisted user pastes a URL or league ID, then selects a team from
+`GET /espn/leagues/:leagueId/teams`. `POST /leagues/espn` validates the selection
+and applies the same free limit and reconnect behavior as Sleeper. Private
+leagues require manual entry. Pivot never requests ESPN credentials.
+See `docs/ESPN-FANTASY-RECON.md` §9 for the verified slots and fallback.
 
-- **Yahoo Fantasy** — official API, but requires full OAuth 2.0 three-legged
-auth (registered app credentials, per-user token storage + refresh). Real
-infrastructure, but a sanctioned and stable path.
-- **ESPN Fantasy** — no official public API. Integration relies on undocumented
-endpoints (via the `cwendt94/espn-api` wrapper) and cookie-based auth
-(`espn_s2` / `SWID` cookies the user extracts from their browser). Brittle
-(breaks on ESPN changes without notice, has been observed deleting
-historical league data) and a rough onboarding UX (asking users to paste
-browser cookies). Higher risk, higher maintenance than Yahoo per-integration.
-**Additional cost not shared with Yahoo/Sleeper:** the wrapper is Python-only
-with no Node equivalent, so this provider can't be pure "another
-`FantasyProvider` implementation" inside the existing Fastify/Node backend —
-it requires standing up a second, ESPN-only runtime (Section 6's deployment
-topology has no Python process today) that the Node backend calls into.
-**Priority reversal (flagged mid-2026, not yet acted on):** the original
-"Yahoo first, ESPN second" ordering above was ranked by integration quality
-(sanctioned auth beats cookie-scraping). That ordering predates ESPN Fantasy
-Football becoming the NFL's official fantasy game for the 2026 season
-(announced July 16, 2026) — the NFL retired NFL Fantasy entirely and migrated
-its user base to ESPN, making ESPN the largest platform by a wide margin.
-User-base size is a real argument for building ESPN first despite the worse
-integration path and the added Python-runtime cost above. This is captured
-here as an open decision, not resolved — see sequencing rationale below.
-
-NFL Fantasy is removed from this list: it no longer exists as a standalone
-platform (retired into ESPN, per above).
-
-Sequencing rationale: multi-platform fantasy is deliberately deferred out of
-v1 (and out of the Sprint 10 shipping sprint) so v1 validates the core
-switching-engine thesis with real users on Sleeper first. Provider priority
-post-v1 should still be driven by which platform v1 users actually ask for,
-not built speculatively — the user-base argument above is a prior, not a
-substitute for actual demand signal. Do not build either Yahoo or ESPN
-speculatively before v1 has users. The `FantasyProvider` abstraction
-(Section 6) must stay clean so each slots in without touching the engine,
-dispatcher, or UI. Each provider is scoped as its own sprint when demand
-justifies it; revisit the Yahoo-vs-ESPN ordering at that point with real
-usage data rather than deciding it now.
- 
+Yahoo remains deferred and requires OAuth. NFL Fantasy retired into ESPN in 2026.
 
 ### Future stake sources (incl. sports betting) — post-v1, requires legal + partnership review
 

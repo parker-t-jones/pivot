@@ -1,4 +1,6 @@
 // @vitest-environment happy-dom
+import { ApiRequestError } from '../lib/apiClient';
+import { fetchEspnTeams, connectEspnLeague } from '../lib/leagues';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -44,6 +46,8 @@ vi.mock('../lib/apiClient', () => ({
   },
 }));
 vi.mock('../lib/leagues', () => ({
+  fetchEspnTeams: vi.fn(),
+  connectEspnLeague: vi.fn(),
   connectManualLeague: vi.fn(),
   connectSleeperLeague: vi.fn(),
   fetchLineup: vi.fn(),
@@ -96,7 +100,7 @@ beforeEach(() => {
   router.replace.mockClear();
   leaguesGate.deferConnect.mockClear();
   leaguesGate.refreshLeagues.mockClear();
-  me.fetchMe.mockReset();
+  me.fetchMe.mockReset().mockResolvedValue(baseMe());
   me.patchPreferences.mockClear();
 });
 
@@ -161,7 +165,7 @@ describe('ConnectTeamScreen — "What are you following?" (#31 step 3)', () => {
   it('skips the question outside onboarding (Settings / Home State 5)', async () => {
     await render({});
 
-    expect(me.fetchMe).not.toHaveBeenCalled();
+    expect(container.textContent).not.toContain('Connect ESPN');
     expect(container.textContent).not.toContain('What are you following?');
     expect(container.textContent).toContain('Add your first picks');
   });
@@ -176,4 +180,47 @@ describe('ConnectTeamScreen — "What are you following?" (#31 step 3)', () => {
     expect(sleeperIndex).toBeLessThan(manualIndex);
     expect(manualIndex).toBeLessThan(pickIndex);
   });
+});
+
+async function click(label: string) {
+  const button = Array.from(container.querySelectorAll('div'))
+    .reverse()
+    .find((el) => el.textContent === label);
+  if (!button) throw Error('Missing ' + label + ' in ' + container.textContent);
+  await act(async () => {
+    button.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+  });
+}
+async function findTeams(value: string) {
+  me.fetchMe.mockResolvedValue({ ...baseMe(), features: { bets: false, espn: true } });
+  await render({});
+  await click('Connect ESPN');
+  const input = container.querySelector('input');
+  if (!input) throw Error('Missing input');
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(input, value);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await click('Find teams');
+}
+it('extracts the league ID and connects the team selected by name and owner', async () => {
+  vi.mocked(fetchEspnTeams).mockResolvedValueOnce({
+    league: { name: 'Friends', season: 2026 },
+    teams: [{ team_id: '4', name: 'Fourth Down', owner_display_name: 'Sam' }],
+  });
+  await findTeams('https://fantasy.espn.com/football/league?leagueId=123&teamId=6');
+  expect(fetchEspnTeams).toHaveBeenCalledWith('123');
+  expect(container.textContent).toContain('Sam');
+  await click('Fourth Down');
+  expect(connectEspnLeague).toHaveBeenCalledWith('123', '4');
+  expect(leaguesGate.refreshLeagues).toHaveBeenCalled();
+});
+it('explains private leagues and switches to manual entry', async () => {
+  vi.mocked(fetchEspnTeams).mockRejectedValueOnce(
+    new ApiRequestError(403, 'espn_league_private', 'Private'),
+  );
+  await findTeams('123');
+  expect(container.textContent).toContain('This ESPN league is private');
+  await click('Enter lineup manually');
+  expect(container.textContent).toContain('Add your team manually');
 });

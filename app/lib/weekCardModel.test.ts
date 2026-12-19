@@ -282,11 +282,11 @@ describe('cardGameCount', () => {
 });
 
 describe('opponent strip for the browsed league', () => {
-  it('is on or off for a loaded Sleeper league', () => {
+  it.each(['sleeper', 'espn'])('is on or off for a loaded %s league', (platform) => {
     expect(
       opponentStripStatus({
         browsedLeagueReady: true,
-        platform: 'sleeper',
+        platform,
         preferenceKnown: true,
         watchOpponent: true,
       }),
@@ -294,7 +294,7 @@ describe('opponent strip for the browsed league', () => {
     expect(
       opponentStripStatus({
         browsedLeagueReady: true,
-        platform: 'sleeper',
+        platform,
         preferenceKnown: true,
         watchOpponent: false,
       }),

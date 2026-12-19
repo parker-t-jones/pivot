@@ -1,3 +1,4 @@
+import { configureEspn } from './providers/espn-runtime.js';
 import {
   createGameStateStore,
   createRealtimeChannels,
@@ -112,6 +113,7 @@ export async function buildServer(env: Env, deps: BuildServerDeps = {}) {
     env.CACHE_DRIVER === 'redis' && env.REDIS_URL && (!deps.lineupCache || !deps.gameStateStore)
       ? createTcpRedis(env.REDIS_URL, 'api')
       : undefined;
+  configureEspn(env, commandRedis);
   const lineupCache = deps.lineupCache ?? createLineupCacheProvider(env, commandRedis);
   const gameStateStore =
     deps.gameStateStore ??

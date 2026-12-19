@@ -16,16 +16,21 @@ export interface FetchedLineup {
 
 export interface FetchLineupInput {
   externalLeagueId: string;
+  seasonYear?: number;
   externalRosterId: string;
   week: number;
 }
 
 export interface FetchRosterPlayersInput {
   externalLeagueId: string;
+  seasonYear?: number;
   externalRosterId: string;
 }
 
-export type FetchLeagueSnapshotInput = Pick<FetchLineupInput, 'externalLeagueId' | 'week'>;
+export type FetchLeagueSnapshotInput = Pick<
+  FetchLineupInput,
+  'externalLeagueId' | 'week' | 'seasonYear'
+>;
 
 export interface LeagueSnapshot {
   teams: {
@@ -40,7 +45,7 @@ export interface LeagueSnapshot {
 
 /**
  * Swap-ready boundary for fantasy platforms (PLAN.md Section 2). `SleeperProvider` and
- * `ManualProvider` implement this in v1; ESPN/Yahoo/NFL Fantasy providers slot in later
+ * `ManualProvider` implement this in v1; public ESPN is gated by FEATURE_ESPN. Yahoo/NFL Fantasy providers slot in later
  * without touching callers (routes, lineup sync worker).
  */
 export interface FantasyProvider {

@@ -32,12 +32,16 @@ export function freeBetCount(
 }
 
 /** Opponent strip for the league currently selected on the chip row. */
+export function hasSyncedLineup(platform: string | null | undefined) {
+  return platform === 'sleeper' || platform === 'espn';
+}
+
 export type OpponentStripStatus = 'unknown' | 'sleeper-only' | 'on' | 'off';
 
 /**
  * Unknown until the browsed league's lineup and the preference have both loaded.
- * A loaded non-Sleeper league is "Sleeper only". On/off is the preference for a
- * loaded Sleeper league — never a default Off while the league is still unknown.
+ * Manual leagues have no synced opponent. On/off is the preference for a
+ * loaded synced league — never a default Off while the league is still unknown.
  */
 export function opponentStripStatus(input: {
   browsedLeagueReady: boolean;
@@ -46,7 +50,7 @@ export function opponentStripStatus(input: {
   watchOpponent: boolean;
 }): OpponentStripStatus {
   if (!input.browsedLeagueReady || !input.preferenceKnown) return 'unknown';
-  if (input.platform !== 'sleeper') return 'sleeper-only';
+  if (!hasSyncedLineup(input.platform)) return 'sleeper-only';
   return input.watchOpponent ? 'on' : 'off';
 }
 

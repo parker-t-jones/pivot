@@ -52,3 +52,7 @@ export function initSentry(options: InitSentryOptions): ErrorReporter {
   });
   return new SentryErrorReporter(sentry);
 }
+
+export function captureWarning(message: string, extra: Record<string, unknown>): void {
+  realSentry.captureMessage(message, { level: 'warning', extra });
+}

@@ -90,13 +90,15 @@ export async function runWorkerCycle(
   const failuresByPlatform = new Map<string, number>();
   for (const league of leagues ?? []) {
     const externalLeagueId = league.external_league_id;
-    const provider = getFantasyProvider(league.platform);
+    const provider = getFantasyProvider(league.platform, league.user_id);
+    if (!provider) continue;
     const snapshotKey = JSON.stringify([league.platform, externalLeagueId, league.season_year]);
     if (externalLeagueId && provider?.fetchLeagueSnapshot && !attemptedSnapshots.has(snapshotKey)) {
       attemptedSnapshots.add(snapshotKey);
       try {
         const snapshot = await provider.fetchLeagueSnapshot({
           externalLeagueId,
+          seasonYear: league.season_year,
           week: syncContext.week,
         });
         const { error: snapshotError } = await deps.supabase.rpc(
