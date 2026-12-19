@@ -492,6 +492,54 @@ the shell network allowlist would not have reached ESPN.
 13. Fly machine pricing for a sidecar (not quoted).
 14. Why the `games/ffl` index reports `currentScoringPeriod.id = 2` on 2026-11-10.
 
+## 9. Probe findings (2026-12-19)
+
+Run on Parker's Mac with `experiments/espn-probe/probe.ts` (#150): season 2026, scoring period 14,
+unauthenticated, two leagues: one public 12-team league and one private league. Fixtures, trimmed to
+the fields a provider reads, with names and IDs keyed-hashed:
+`services/api/src/providers/__fixtures__/espn/espn-public-league-week14.json` and
+`espn-private-league-401.json`. These findings are VERIFIED against that run and supersede the
+UNVERIFIED rows in sections 1.1-1.4 where they overlap.
+
+- **Endpoint.** `lm-api-reads.fantasy.espn.com/apis/v3/games/ffl/seasons/2026/segments/0/leagues/{id}`
+  works for 2026 with no cookies. Views can be combined (`view=mSettings&view=mTeam&view=mRoster&view=mMatchup`).
+- **Private league** → HTTP 401, `details[].type = "AUTH_LEAGUE_NOT_VISIBLE"`, message "You are not
+  authorized to view this League." Map that type to `espn_league_private`. An ID ESPN doesn't know
+  → HTTP 404 (seen with mistyped IDs); map to `espn_league_not_found`.
+- **Public league exposes everything a lineup needs:** `teams[]` with `id`, `name`, `abbrev`,
+  `owners`/`primaryOwner` (member GUIDs), `record`; `members[]` with `id`, `displayName`,
+  `firstName`, `lastName`. So the team picker can show team name plus owner display name, joining
+  `teams[].primaryOwner` to `members[].id`.
+- **Rosters:** `teams[].roster.entries[]` with `playerId`, `lineupSlotId`, `injuryStatus`, and
+  `playerPoolEntry.player.{id, fullName, defaultPositionId, proTeamId, eligibleSlots}`. Every rostered
+  player had a `proTeamId`.
+- **Lineup slot ids** (by the `defaultPositionId` of the players in them: 1 QB, 2 RB, 3 WR, 4 TE,
+  5 K, 16 D/ST):
+
+  | `lineupSlotId` | Slot       | Players seen   |
+  | -------------- | ---------- | -------------- |
+  | 0              | QB         | QB             |
+  | 2              | RB         | RB             |
+  | 3              | RB/WR flex | RB, WR         |
+  | 4              | WR         | WR             |
+  | 5              | WR/TE flex | WR, TE         |
+  | 6              | TE         | TE             |
+  | 16             | D/ST       | D/ST           |
+  | 17             | K          | K              |
+  | 20             | Bench      | all            |
+  | 21             | IR         | QB, RB, WR, TE |
+
+  Slot 23 (RB/WR/TE flex) and superflex did not appear in this league's settings; treat any other
+  slot id as unknown and drop it with a log rather than guessing.
+
+- **Matchups:** `schedule[]` has `matchupPeriodId`, `home`/`away` with `teamId`, `totalPoints`, and
+  `rosterForCurrentScoringPeriod.entries[]` (same entry shape, with `appliedStatTotal`), so one call
+  gives the week's pairings and both lineups.
+- **Still open:** the undrafted-league response (none available to probe), cookie lifetime (moot
+  under the no-cookie decision), and how many real users' leagues are public. Of the leagues tried,
+  one was public and the rest private or mistyped, so expect most users to hit the private-league
+  path and need their commissioner to change the setting.
+
 ## Sources
 
 - [cwendt94/espn-api README](https://www.github.com/cwendt94/espn-api) and [wiki](https://github.com/cwendt94/espn-api/wiki)
