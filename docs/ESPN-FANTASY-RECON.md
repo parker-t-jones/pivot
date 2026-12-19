@@ -1,8 +1,14 @@
 # ESPN Fantasy (v2): recon and design
 
-Issue #57. Research and design only: no application code, migration, dependency or probe was
-written or run. Parker decides go / no-go (section 7). `CLAUDE.md` wins where this doc and an older
-doc disagree. Date of research: 2026-11-10.
+**Implementation status (#151).** Public leagues are available behind `FEATURE_ESPN`.
+Set it to `off` (default) or comma-separated user IDs in both API and worker.
+Only enabled users see Connect ESPN. The API reads a public league by ID and verifies
+the selected team again on connect. Private leagues fall back to manual entry.
+No ESPN credentials are accepted or stored. Requests time out after eight seconds
+and share a Redis limit of 120 per minute across the API and worker.
+
+Sections 1–8 record the original #57 research from 2026-11-10. The implementation
+status above and §9 supersede earlier proposals, including private access.
 
 ## How to read the evidence labels
 
@@ -529,8 +535,12 @@ UNVERIFIED rows in sections 1.1-1.4 where they overlap.
   | 20             | Bench      | all            |
   | 21             | IR         | QB, RB, WR, TE |
 
-  Slot 23 (RB/WR/TE flex) and superflex did not appear in this league's settings; treat any other
-  slot id as unknown and drop it with a log rather than guessing.
+  Slots 3 and 5 are flex starters. Bench (20) and IR (21) never count as starters.
+  Pivot logs and drops D/ST (16) because the player catalog has no defenses.
+  **Every other unverified ID is a starting flex slot**, including any superflex QB.
+  The probe did not verify the IDs for RB/WR/TE flex or superflex. An extra alert
+  is safer than missing a starter. Pivot sends a Sentry warning once per league
+  and unknown slot ID, using a shared Redis key to deduplicate across processes.
 
 - **Matchups:** `schedule[]` has `matchupPeriodId`, `home`/`away` with `teamId`, `totalPoints`, and
   `rosterForCurrentScoringPeriod.entries[]` (same entry shape, with `appliedStatTotal`), so one call

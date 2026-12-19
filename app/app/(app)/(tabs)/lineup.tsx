@@ -124,6 +124,7 @@ import { useOpenAddPick } from '../../../lib/useOpenAddPick';
 import { useDesktopTier } from '../../../lib/useDesktopTier';
 import { usePickHitFlash } from '../../../lib/usePickHitFlash';
 import {
+  hasSyncedLineup,
   browsedStarterCount,
   cardGameCount,
   freeBetCount,
@@ -178,7 +179,7 @@ function rowAccessibilityLabel(slot: LineupSlot, gameLine: string | null): strin
  * PLAN.md §10 Lineup tab — fantasy hub. Week comes from the lineup response.
  * This week's games load with it (no polling) so each row can show the game
  * and the player's team color. Star toggles stay behind
- * `SHOW_STAR_TOGGLES`. Pull-to-refresh syncs Sleeper.
+ * `SHOW_STAR_TOGGLES`. Pull-to-refresh syncs connected teams.
  * Live points / detail sheet deferred.
  */
 
@@ -609,7 +610,7 @@ export default function LineupScreen() {
   const onRefresh = useCallback(async () => {
     setIsRefreshing(true);
     try {
-      if (selectedLeague?.platform === 'sleeper') {
+      if (selectedLeague && hasSyncedLineup(selectedLeague.platform)) {
         await syncLeague(selectedLeague.league_id);
       }
       const [rows, meResponse] = await Promise.all([refreshLeagues(), fetchMe()]);
@@ -661,7 +662,7 @@ export default function LineupScreen() {
   const now = new Date();
   const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const { openUpgrade } = useUpgradeSheet();
-  const manualSelected = selectedLeague != null && selectedLeague.platform !== 'sleeper';
+  const manualSelected = selectedLeague != null && selectedLeague.platform === 'manual';
   const editLineupReady =
     manualSelected && lineup != null && lineup.league_id === selectedLeague.league_id;
   const lineupEdit = useInlineLineupEdit({
@@ -676,7 +677,7 @@ export default function LineupScreen() {
       await loadLineup(selectedLeague);
     },
   });
-  // Leaving the league (or it turning into a Sleeper league) ends edit mode.
+  // Leaving the league (or it turning into a synced league) ends edit mode.
   useEffect(() => {
     setEditingLineup(false);
   }, [selectedLeague?.league_id]);
@@ -709,7 +710,7 @@ export default function LineupScreen() {
   const opponentView = opponentSectionState(
     lineup?.opponent,
     opponentStatus === 'on',
-    selectedLeague?.platform !== 'sleeper' && lineup?.opponent != null,
+    selectedLeague?.platform === 'manual' && lineup?.opponent != null,
   );
   const split = splitBets(bets);
   // Live, then upcoming by kickoff, then finals (issue #14; same rule as Home's YOUR PICKS).
@@ -898,8 +899,7 @@ export default function LineupScreen() {
 
   const openManage = () => {
     if (!selectedLeague || manageBusy) return;
-    const sleeper = selectedLeague.platform === 'sleeper';
-    const options = sleeper
+    const options = hasSyncedLineup(selectedLeague.platform)
       ? ['Sync', 'Connect another team', 'Disconnect', 'Cancel']
       : ['Edit lineup', 'Rename', 'Connect another team', 'Disconnect', 'Cancel'];
     const cancelButtonIndex = options.length - 1;
@@ -1001,7 +1001,7 @@ export default function LineupScreen() {
                     }}
                     size="smallStrong"
                   />
-                  {selectedLeague?.platform === 'sleeper' ? (
+                  {hasSyncedLineup(selectedLeague?.platform) ? (
                     <TextButton
                       disabled={manageBusy || editsLocked}
                       label="Sync"
@@ -1009,7 +1009,7 @@ export default function LineupScreen() {
                       size="smallStrong"
                     />
                   ) : null}
-                  {selectedLeague && selectedLeague.platform !== 'sleeper' ? (
+                  {selectedLeague && selectedLeague.platform === 'manual' ? (
                     <TextButton
                       disabled={manageBusy || editsLocked}
                       label={editLineupLabel}
@@ -1017,7 +1017,7 @@ export default function LineupScreen() {
                       size="smallStrong"
                     />
                   ) : null}
-                  {selectedLeague && selectedLeague.platform !== 'sleeper' ? (
+                  {selectedLeague && selectedLeague.platform === 'manual' ? (
                     <TextButton
                       disabled={manageBusy || editsLocked}
                       label="Rename"
@@ -1170,7 +1170,7 @@ export default function LineupScreen() {
               }}
               size="smallStrong"
             />
-            {selectedLeague?.platform === 'sleeper' ? (
+            {hasSyncedLineup(selectedLeague?.platform) ? (
               <TextButton
                 disabled={manageBusy || editsLocked}
                 label="Sync"
@@ -1178,7 +1178,7 @@ export default function LineupScreen() {
                 size="smallStrong"
               />
             ) : null}
-            {selectedLeague && selectedLeague.platform !== 'sleeper' ? (
+            {selectedLeague && selectedLeague.platform === 'manual' ? (
               <TextButton
                 disabled={manageBusy || editsLocked}
                 label={editLineupLabel}
@@ -1186,7 +1186,7 @@ export default function LineupScreen() {
                 size="smallStrong"
               />
             ) : null}
-            {selectedLeague && selectedLeague.platform !== 'sleeper' ? (
+            {selectedLeague && selectedLeague.platform === 'manual' ? (
               <TextButton
                 disabled={manageBusy || editsLocked}
                 label="Rename"

@@ -46,7 +46,7 @@ export interface MeResponse {
   subscription_tier: 'free' | 'pro';
   preferences: Preferences;
   app_presence: AppPresenceEntry[];
-  features?: { bets: boolean };
+  features?: { bets: boolean; espn?: boolean };
   /** True only for the App Review account. Absent on an older server. */
   is_demo?: boolean;
 }

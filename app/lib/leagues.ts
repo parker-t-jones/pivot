@@ -181,3 +181,14 @@ export async function putManualLineup(
     })),
   });
 }
+
+export interface LeagueTeams {
+  league: { name: string; season: number };
+  teams: { team_id: string; name: string; owner_display_name: string | null }[];
+}
+export function fetchEspnTeams(id: string) {
+  return apiClient.get<LeagueTeams>('/espn/leagues/' + id + '/teams');
+}
+export function connectEspnLeague(id: string, team: string) {
+  return apiClient.post<LeagueSummary>('/leagues/espn', { league_id: id, team_id: team });
+}
