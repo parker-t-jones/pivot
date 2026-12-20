@@ -19,6 +19,7 @@
 import { fileURLToPath } from 'node:url';
 import { createClient } from '@supabase/supabase-js';
 import type { Position } from '@pivot/shared';
+import { downloadPlayerIds, mergePlayerIds, type PlayerIds } from './playerIdMap.js';
 import { bootstrapSeedScript, RemoteSafetyError } from './remoteSafety.js';
 
 const SLEEPER_PLAYERS_URL = 'https://api.sleeper.app/v1/players/nfl';
@@ -224,7 +225,24 @@ export async function seedPlayers(): Promise<void> {
   }
 
   const defenseRows = buildDefensePlayerRows(teams);
-  const allRows = [...playerRows, ...defenseRows];
+  const ids = await downloadPlayerIds();
+  const stored: PlayerIds[] = [];
+  if (ids.size) {
+    // Include inactive players and rows outside this seed in the collision check.
+    for (;;) {
+      const { data, error } = await supabase
+        .from('players')
+        .select('sleeper_id, espn_id, yahoo_id')
+        .order('id')
+        .range(stored.length, stored.length + 499);
+      if (error) throw error;
+      if (!data.length) break;
+      stored.push(...data);
+    }
+  }
+  const { rows, warnings, coverage } = mergePlayerIds(playerRows, ids, stored);
+  for (const warning of warnings) console.warn(warning);
+  const allRows = [...rows, ...defenseRows];
 
   console.log(
     `Upserting ${allRows.length} players (${playerRows.length} individual, ${defenseRows.length} defenses). ` +
@@ -247,6 +265,12 @@ export async function seedPlayers(): Promise<void> {
   };
   for (const row of allRows) {
     positionCounts[row.position] += 1;
+  }
+  for (const { provider, before, after, added, duplicates } of coverage) {
+    console.log(
+      `${provider}: ${before} → ${after} of ${rows.length} fantasy-position players ` +
+        `(+${added} from DynastyProcess, ${duplicates} duplicate Sleeper assignments)`,
+    );
   }
   console.log('Done.');
   console.log(

@@ -110,7 +110,11 @@ the draft. The probe in section 7.4 must capture this shape.
 ### 1.5 Player identity (a prerequisite problem)
 
 - `scripts/seed-players.ts` fills `players.espn_id` and `players.yahoo_id` from Sleeper's player
-  dump. Run `scripts/player-id-coverage.sql` against a seeded database to measure coverage.
+  dump. At seed time it downloads the [DynastyProcess ID map](https://raw.githubusercontent.com/dynastyprocess/data/master/files/db_playerids.csv)
+  (GPL-3.0 repository) and fills missing IDs by `sleeper_id`. It skips and logs conflicting
+  fills and counts duplicate Sleeper assignments beyond the first per ID. If the map is
+  unavailable, the seed warns and uses Sleeper alone. The app does not bundle the map.
+  Run `scripts/player-id-coverage.sql` against a seeded database to measure coverage.
 - Lineup sync uses the provider's `externalIdKind` to select `sleeper_id`, `espn_id`, or
   `yahoo_id` for weekly lineups, static rosters, and opponent starters. Unknown IDs are logged
   and dropped when the user's lineup has a match. If a nonempty user lineup resolves to zero
