@@ -224,6 +224,7 @@ export type Database = {
           home_score: number | null
           home_team_id: string
           id: string
+          kickoff_confirmed: boolean
           scheduled_start: string
           season_type: string
           season_year: number
@@ -238,6 +239,7 @@ export type Database = {
           home_score?: number | null
           home_team_id: string
           id?: string
+          kickoff_confirmed?: boolean
           scheduled_start: string
           season_type: string
           season_year: number
@@ -252,6 +254,7 @@ export type Database = {
           home_score?: number | null
           home_team_id?: string
           id?: string
+          kickoff_confirmed?: boolean
           scheduled_start?: string
           season_type?: string
           season_year?: number

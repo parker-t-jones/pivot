@@ -2,6 +2,7 @@ import { networkLabelFromAirings, type DestinationResolution } from '@pivot/shar
 
 import { compactScoreLabel, liveClockLabel } from './gameDisplay';
 import { kickoffLabel } from './kickoffLabel';
+import { kickoffIsSet } from './kickoffTime';
 import { httpsWatchUrl } from './watchLink';
 
 /** The week-game fields the table reads. Home and Watchlist already hold the full schedule row. */
@@ -9,6 +10,8 @@ export interface WatchlistTableGame {
   game_id: string;
   status: string;
   scheduled_start: string;
+  /** False while the league has not set a time. Older payloads omit it. */
+  kickoff_confirmed?: boolean;
   home_team: string;
   away_team: string;
   airings: readonly { network: string }[];
@@ -131,7 +134,7 @@ export function watchlistStakeRow(input: {
   const live = input.liveGames.find((candidate) => candidate.game_id === input.gameId) ?? null;
   const status = game?.status ?? (live ? 'in_progress' : 'scheduled');
   const inProgress = status === 'in_progress' || live !== null;
-  const kickoff = game ? new Date(game.scheduled_start) : null;
+  const kickoff = game && kickoffIsSet(game) ? new Date(game.scheduled_start) : null;
   const label = watchlistStatusLabel({
     bye: false,
     isFinal: status === 'final',
@@ -204,7 +207,7 @@ function rowFromGame(input: {
   const inProgress =
     input.game.status === 'in_progress' || (live !== null && input.game.status !== 'final');
   const isFinal = input.game.status === 'final';
-  const kickoff = new Date(input.game.scheduled_start);
+  const kickoff = kickoffIsSet(input.game) ? new Date(input.game.scheduled_start) : null;
   const label = watchlistStatusLabel({
     bye: false,
     isFinal,

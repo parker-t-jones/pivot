@@ -1,4 +1,4 @@
-import type { IngestAiringsResult } from '@pivot/ingestion';
+import type { IngestAiringsResult, RefreshKickoffsResult } from '@pivot/ingestion';
 import type { NflPhase } from '../lib/phase-openers.js';
 
 export const AIRINGS_IN_SEASON_INTERVAL_MS = 15 * 60 * 1000;
@@ -24,6 +24,8 @@ export function airingsIntervalMs(now: Date, phase: NflPhase): number {
 
 export interface AiringsCycleDeps {
   ingest: () => Promise<IngestAiringsResult>;
+  /** Runs after the airings, and still runs when they fail. */
+  refreshKickoffs: () => Promise<RefreshKickoffsResult>;
   /** Home display phase (schedule openers + Sleeper season type). */
   phase: () => Promise<NflPhase>;
   now?: () => Date;
@@ -42,6 +44,14 @@ export async function runAiringsCycle(deps: AiringsCycleDeps): Promise<void> {
     );
   } catch (error) {
     logError(`[runner] airings failed: ${error instanceof Error ? error.message : String(error)}`);
+  }
+  try {
+    const result = await deps.refreshKickoffs();
+    log(
+      `[runner] kickoffs: ${result.updated} updated across ${result.weeks} weeks, ${result.failedWeeks} weeks failed`,
+    );
+  } catch (error) {
+    logError(`[runner] kickoffs failed: ${error instanceof Error ? error.message : String(error)}`);
   }
 }
 

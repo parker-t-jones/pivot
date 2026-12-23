@@ -17,6 +17,7 @@ import { SupabaseFlagEventPersistence } from './runner/supabaseFlagEventPersiste
 import {
   SupabaseBroadcastCatalog,
   SupabaseGameAiringsStore,
+  SupabaseKickoffStore,
   SupabaseGameCatalog,
   SupabaseGameDirectory,
   SupabasePlayerCatalog,
@@ -92,6 +93,7 @@ const handle = startLiveRunner({
   players: new SupabasePlayerCatalog(supabase),
   broadcasts: new SupabaseBroadcastCatalog(supabase),
   airings: new SupabaseGameAiringsStore(supabase),
+  kickoffs: new SupabaseKickoffStore(supabase),
   persistence: new SupabaseFlagEventPersistence(supabase),
   pushNotifier: createPushNotifier({
     pushDriver: env.PUSH_DRIVER,

@@ -1,3 +1,4 @@
+import { kickoffIsSet } from './kickoffTime';
 import type { LineupSlot } from './leagues';
 import { playerDisplayName } from './playerName';
 
@@ -11,6 +12,8 @@ export interface RosterEntry {
 export interface LockGame {
   status: string;
   scheduled_start: string;
+  /** False while the league has not set a time. Older payloads omit it. */
+  kickoff_confirmed?: boolean;
   home_team: string;
   away_team: string;
 }
@@ -43,6 +46,7 @@ export function editLockForTeam(
 
 function hasKickedOff(game: LockGame, now: Date): boolean {
   if (game.status === 'in_progress' || game.status === 'final') return true;
+  if (!kickoffIsSet(game)) return false;
   const start = Date.parse(game.scheduled_start);
   return Number.isFinite(start) && start <= now.getTime();
 }

@@ -5,9 +5,11 @@
  * unit-testable the same way `homeState.ts` is. `loadHome` must not grow to accommodate the board —
  * the screen calls these in render via `useMemo` over data it already has.
  */
-import { groupWindow, networkLabelFromAirings, type WindowLabel } from '@pivot/shared/broadcast';
+import { groupWindow, networkLabelFromAirings } from '@pivot/shared/broadcast';
 import { formatStakeLabel } from '@pivot/shared/stakeLabel';
+import { compareWindows, gameWindow, type GameWindowLabel } from './gameWindow';
 import type { HomeBranch, LineupGameGroup } from './homeState';
+import { kickoffIsSet } from './kickoffTime';
 import type { ScheduleGame } from './schedule';
 import { stakeLineEyebrow } from './stakeEyebrow';
 import type { ManualStake } from './stakes';
@@ -133,6 +135,8 @@ export function boardStakeRefs(input: {
 export interface BoardRowData {
   gameId: string;
   kickoff: Date;
+  /** False while the league has not set a time. Absent means it has. */
+  kickoffSet?: boolean;
   status: ScheduleGame['status'];
   awayTeamId: string;
   homeTeamId: string;
@@ -145,7 +149,7 @@ export interface BoardRowData {
 }
 
 export interface BoardWindowGroup {
-  label: WindowLabel;
+  label: GameWindowLabel;
   earliestKickoff: Date;
   rows: BoardRowData[];
 }
@@ -186,6 +190,7 @@ export function buildBoardRows(
     rows.push({
       gameId: game.game_id,
       kickoff,
+      ...(kickoffIsSet(game) ? {} : { kickoffSet: false }),
       status: game.status,
       awayTeamId: game.away_team,
       homeTeamId: game.home_team,
@@ -198,9 +203,9 @@ export function buildBoardRows(
     });
   }
 
-  const groups = new Map<WindowLabel, BoardRowData[]>();
+  const groups = new Map<GameWindowLabel, BoardRowData[]>();
   for (const row of rows) {
-    const label = groupWindow(row.kickoff);
+    const label = gameWindow(row.kickoff, row.kickoffSet !== false);
     const list = groups.get(label) ?? [];
     list.push(row);
     groups.set(label, list);
@@ -215,7 +220,11 @@ export function buildBoardRows(
       const first = sorted[0];
       return first ? [{ label, earliestKickoff: first.kickoff, rows: sorted }] : [];
     })
-    .sort((a, b) => a.earliestKickoff.getTime() - b.earliestKickoff.getTime());
+    .sort(
+      (a, b) =>
+        compareWindows(a.label, b.label) ||
+        a.earliestKickoff.getTime() - b.earliestKickoff.getTime(),
+    );
 }
 
 /** Flattens grouped rows back to slate order — for the pre-game hero / `nextKickoff`. */
@@ -262,7 +271,7 @@ export function pickPregameHero(
   const nowMs = now.getTime();
   const upcoming = rows.filter((row) => row.kickoff.getTime() > nowMs && row.stakeCount >= 1);
   const soon = upcoming
-    .filter((row) => row.kickoff.getTime() - nowMs <= UP_NEXT_WINDOW_MS)
+    .filter((row) => row.kickoffSet !== false && row.kickoff.getTime() - nowMs <= UP_NEXT_WINDOW_MS)
     .sort(compareUpNext);
   const nextUp = soon[0];
   if (nextUp) return { row: nextUp, kind: 'up_next' };
@@ -284,7 +293,8 @@ function compareUpNext(a: BoardRowData, b: BoardRowData): number {
 }
 
 /**
- * The next game to kick off anywhere in the slate, stake or not. Returns the row (not a bare
+ * The next game to kick off anywhere in the slate, stake or not. A game with no time set is
+ * skipped: there is nothing to count down to. Returns the row (not a bare
  * Date) because Home needs both the countdown target and the game itself for the no-stake
  * fallback hero.
  */
@@ -292,7 +302,7 @@ export function nextKickoff(rows: BoardRowData[], now: Date): BoardRowData | nul
   const nowMs = now.getTime();
   let soonest: BoardRowData | null = null;
   for (const row of rows) {
-    if (row.kickoff.getTime() <= nowMs) continue;
+    if (row.kickoffSet === false || row.kickoff.getTime() <= nowMs) continue;
     if (!soonest || row.kickoff.getTime() < soonest.kickoff.getTime()) {
       soonest = row;
     }
@@ -314,6 +324,7 @@ export interface MyCardStakeLine {
 export interface MyCardGame {
   gameId: string;
   kickoff: Date;
+  kickoffSet?: boolean;
   status: ScheduleGame['status'];
   awayTeamId: string;
   homeTeamId: string;
@@ -379,6 +390,7 @@ export function buildMyCardGames(
     games.push({
       gameId: row.gameId,
       kickoff: row.kickoff,
+      ...(row.kickoffSet === false ? { kickoffSet: false } : {}),
       status: row.status,
       awayTeamId: row.awayTeamId,
       homeTeamId: row.homeTeamId,

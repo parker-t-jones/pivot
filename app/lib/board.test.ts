@@ -861,3 +861,33 @@ describe('boardStakeRefs with GET /picks rows', () => {
     ]);
   });
 });
+
+describe('games with no kickoff time set', () => {
+  // Week 18: ESPN lists these at midnight Eastern until the league sets times.
+  const tbd = game('tbd', '2026-12-27T05:00:00Z', { kickoff_confirmed: false });
+  const sunday = game('sun', '2026-12-27T18:00:00Z');
+  const monday = game('mon', '2026-12-29T01:15:00Z');
+  const ref: StakeRef = { gameId: 'tbd', teamId: 'KC' };
+
+  it('sit in their own group after every real window, not under SUNDAY · MORNING', () => {
+    const groups = buildBoardRows([tbd, monday, sunday], []);
+    expect(groups.map((group) => group.label)).toEqual(['SUNDAY · EARLY', 'MONDAY', 'TIME TBD']);
+  });
+
+  it('are never counted down to, and lead the hero only as the top game', () => {
+    const now = new Date('2026-12-27T00:00:00Z');
+    const rows = flattenRows(buildBoardRows([tbd, sunday], [ref]));
+    expect(nextKickoff(rows, now)?.gameId).toBe('sun');
+    expect(pickPregameHero(rows, now)).toMatchObject({
+      row: { gameId: 'tbd' },
+      kind: 'biggest_stake',
+    });
+  });
+
+  it('keep the flag on YOUR PICKS', () => {
+    const rows = flattenRows(buildBoardRows([tbd], [ref]));
+    expect(buildMyCardGames(rows, [], [{ ...ref, kind: 'bet', label: 'KC ML' }])[0]).toMatchObject({
+      kickoffSet: false,
+    });
+  });
+});

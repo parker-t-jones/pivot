@@ -7,9 +7,11 @@ import {
 import {
   espnClient,
   ingestAirings,
+  refreshKickoffs,
   translatePlay,
   type EspnClient,
   type GameAiringsStore,
+  type KickoffStore,
 } from '@pivot/ingestion';
 import {
   createAlertDelay,
@@ -89,6 +91,8 @@ export interface LiveRunnerDeps {
   broadcasts: BroadcastCatalog;
   /** `game_airings` writes for the airings cycle. */
   airings: GameAiringsStore;
+  /** `games.scheduled_start` writes for the same cycle. */
+  kickoffs: KickoffStore;
   persistence: FlagEventPersistence;
   pushNotifier: PushNotifier;
   /** Set only when VAPID keys are configured. Omitted, iOS delivery is unchanged. */
@@ -321,6 +325,14 @@ async function runLeader(
         store: deps.airings,
         log: (line) => {
           console.log(`[runner] airings: ${line}`);
+        },
+      }),
+    refreshKickoffs: () =>
+      refreshKickoffs({
+        scoreboard,
+        store: deps.kickoffs,
+        log: (line) => {
+          console.log(`[runner] kickoffs: ${line}`);
         },
       }),
     phase: () => displayPhase(deps.stakeCache),

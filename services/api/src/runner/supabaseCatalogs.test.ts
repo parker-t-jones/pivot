@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type { SupabaseServiceClient } from '../lib/supabase.js';
-import { SupabaseBroadcastCatalog, SupabaseGameAiringsStore } from './supabaseCatalogs.js';
+import {
+  SupabaseBroadcastCatalog,
+  SupabaseGameAiringsStore,
+  SupabaseKickoffStore,
+} from './supabaseCatalogs.js';
 
 type Row = Record<string, unknown>;
 
@@ -103,5 +107,88 @@ describe('SupabaseGameAiringsStore', () => {
 
   it("lists only that game's airing keys", async () => {
     expect((await store.listForGame('g1')).map((row) => row.id)).toEqual(['a1']);
+  });
+});
+
+describe('SupabaseKickoffStore', () => {
+  /** Filters and updates real rows, so a missing `status` guard shows up as a changed game. */
+  function gamesClient(rows: Row[]): SupabaseServiceClient {
+    return {
+      from() {
+        const filters: ((row: Row) => boolean)[] = [];
+        let patch: Row | null = null;
+        const where = (test: (row: Row) => boolean) => {
+          filters.push(test);
+          return query;
+        };
+        const query = {
+          select: () => query,
+          order: () => query,
+          update(values: Row) {
+            patch = values;
+            return query;
+          },
+          eq: (column: string, value: unknown) => where((row) => row[column] === value),
+          in: (column: string, values: unknown[]) => where((row) => values.includes(row[column])),
+          gte: (column: string, value: string) => where((row) => String(row[column]) >= value),
+          lte: (column: string, value: string) => where((row) => String(row[column]) <= value),
+          then(resolve: (result: { data: Row[]; error: null }) => unknown) {
+            const data = rows.filter((row) => filters.every((test) => test(row)));
+            if (patch) for (const row of data) Object.assign(row, patch);
+            return Promise.resolve({ data, error: null }).then(resolve);
+          },
+        };
+        return query;
+      },
+    } as unknown as SupabaseServiceClient;
+  }
+
+  const row = (id: string, week: number, start: string, status = 'scheduled'): Row => ({
+    id,
+    sportradar_id: `seed:espn:${id}`,
+    season_year: 2026,
+    season_type: 'regular',
+    week,
+    status,
+    scheduled_start: start,
+    kickoff_confirmed: true,
+  });
+
+  it('lists each week with an unplayed game in range once', async () => {
+    const store = new SupabaseKickoffStore(
+      gamesClient([
+        row('a', 15, '2026-12-22T01:15:00Z', 'final'),
+        row('b', 16, '2026-12-25T01:15:00Z'),
+        row('c', 16, '2026-12-27T05:00:00Z'),
+        row('d', 17, '2027-01-03T05:00:00Z'),
+        row('e', 18, '2027-01-10T05:00:00Z'),
+      ]),
+    );
+    const weeks = await store.upcomingWeeks(new Date('2026-12-23T12:00:00Z'));
+    expect(weeks).toEqual([
+      { seasonYear: 2026, seasonType: 'regular', week: 16 },
+      { seasonYear: 2026, seasonType: 'regular', week: 17 },
+    ]);
+  });
+
+  it('never reads or moves a live or final game', async () => {
+    const rows = [
+      row('up', 16, '2026-12-27T05:00:00Z'),
+      row('live', 16, '2026-12-25T01:15:00Z', 'in_progress'),
+      row('done', 16, '2026-12-25T01:15:00Z', 'final'),
+    ];
+    const store = new SupabaseKickoffStore(gamesClient(rows));
+    const found = await store.scheduledByExternalId(
+      ['up', 'live', 'done'].map((id) => `seed:espn:${id}`),
+    );
+    expect([...found.keys()]).toEqual(['seed:espn:up']);
+
+    const kickoff = { scheduledStart: '2026-12-26T21:30:00.000Z', confirmed: true };
+    for (const id of ['up', 'live', 'done']) await store.setKickoff(id, kickoff);
+    expect(rows.map((game) => game['scheduled_start'])).toEqual([
+      '2026-12-26T21:30:00.000Z',
+      '2026-12-25T01:15:00Z',
+      '2026-12-25T01:15:00Z',
+    ]);
   });
 });

@@ -7,6 +7,7 @@ interface WeekGame {
   away_team_id: string;
   status: string;
   scheduled_start: string;
+  kickoff_confirmed?: boolean;
 }
 
 /**
@@ -49,7 +50,7 @@ export async function assertStartedPlayersKept(
 
   const { data: games, error: gamesError } = await supabase
     .from('games')
-    .select('home_team_id, away_team_id, status, scheduled_start')
+    .select('home_team_id, away_team_id, status, scheduled_start, kickoff_confirmed')
     .eq('season_year', input.season)
     .eq('week', input.week)
     .eq('season_type', 'regular');

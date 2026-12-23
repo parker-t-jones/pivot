@@ -12,6 +12,7 @@ import { GameAnchor } from '../lib/gameAnchor';
 import { fonts } from '../lib/fonts';
 import { compactScoreLabel, liveClockLabel } from '../lib/gameDisplay';
 import type { LineupGameGroup } from '../lib/homeState';
+import { KICKOFF_TBD } from '../lib/kickoffTime';
 import type { LiveGame } from '../lib/schedule';
 import { theme } from '../lib/theme';
 import { useOpenAddPick } from '../lib/useOpenAddPick';
@@ -43,7 +44,8 @@ interface MyCardListProps {
   editsLocked?: boolean;
 }
 
-function formatKickoffTime(kickoff: Date): string {
+function formatKickoffTime({ kickoff, kickoffSet }: MyCardGame): string {
+  if (kickoffSet === false) return KICKOFF_TBD;
   return kickoff.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
 }
 
@@ -123,7 +125,7 @@ function MyCardGameBlock({ game, live }: { game: MyCardGame; live: LiveGame | nu
       ? live
         ? liveClockLabel(live.quarter, live.time_remaining_sec, live.possession_team)
         : 'LIVE'
-      : formatKickoffTime(game.kickoff);
+      : formatKickoffTime(game);
   const score = inProgress && live ? compactScoreLabel(live.score) : null;
   const matchup = `${game.awayTeamId} @ ${game.homeTeamId}`;
 

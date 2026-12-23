@@ -3,6 +3,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import type { BoardRowData } from '../lib/board';
 import { GameAnchor } from '../lib/gameAnchor';
 import { fonts } from '../lib/fonts';
+import { KICKOFF_TBD } from '../lib/kickoffTime';
 import { theme } from '../lib/theme';
 
 /** Row height from PIVOT-STAKES-PLAN.md §11.2 ("a 38–40pt row"). */
@@ -29,7 +30,8 @@ interface BoardRowProps {
   live?: { clock: string; score: string | null };
 }
 
-function formatKickoffTime(kickoff: Date): string {
+function formatKickoffTime({ kickoff, kickoffSet }: BoardRowData): string {
+  if (kickoffSet === false) return KICKOFF_TBD;
   // Device-local, same as `formatNextGameWhen`. Only the window *grouping* is pinned to ET.
   return kickoff.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
 }
@@ -45,9 +47,9 @@ function timeColumnLabel(
       return 'FINAL';
     case 'in_progress':
       // The pre-game board still reads a live row like a scheduled one.
-      return mode === 'live' ? (clock ?? 'LIVE') : formatKickoffTime(row.kickoff);
+      return mode === 'live' ? (clock ?? 'LIVE') : formatKickoffTime(row);
     default:
-      return formatKickoffTime(row.kickoff);
+      return formatKickoffTime(row);
   }
 }
 

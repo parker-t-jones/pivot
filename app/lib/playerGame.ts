@@ -1,5 +1,7 @@
 import { networkLabelFromAirings } from '@pivot/shared/broadcast';
 
+import { KICKOFF_TBD, kickoffIsSet } from './kickoffTime';
+
 /**
  * One game from `GET /games?week=` (`fetchGamesWeek`). That payload has no team
  * UUIDs — `home_team` / `away_team` are abbreviations, which is what `teamId`
@@ -8,6 +10,8 @@ import { networkLabelFromAirings } from '@pivot/shared/broadcast';
 export interface PlayerWeekGame {
   status: string;
   scheduled_start: string;
+  /** False while the league has not set a time. Older payloads omit it. */
+  kickoff_confirmed?: boolean;
   home_team: string;
   away_team: string;
   home_team_primary_color: string;
@@ -22,6 +26,8 @@ export type PlayerGame =
   | {
       kind: 'scheduled' | 'live' | 'final';
       kickoff: Date;
+      /** False while the league has not set a time. Absent means it has. */
+      kickoffSet?: boolean;
       opponentAbbr: string;
       isHome: boolean;
       network: string | null;
@@ -58,6 +64,7 @@ export function gameForTeam(
   return {
     kind: kindForStatus(game.status),
     kickoff,
+    ...(kickoffIsSet(game) ? {} : { kickoffSet: false }),
     opponentAbbr: isHome ? game.away_team : game.home_team,
     isHome,
     network: networkLabelFromAirings(game.airings),
@@ -74,6 +81,10 @@ export function formatGameLine(result: PlayerGame, now: Date, timeZone: string):
     return result.finalScore
       ? `FINAL · ${result.finalScore.away}–${result.finalScore.home}`
       : 'FINAL';
+  }
+
+  if (result.kickoffSet === false) {
+    return result.network ? `${KICKOFF_TBD} · ${result.network}` : KICKOFF_TBD;
   }
 
   const when = sameLocalDay(result.kickoff, now, timeZone)

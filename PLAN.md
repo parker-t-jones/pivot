@@ -534,6 +534,7 @@ Composite index: `(team_id, position)`.
 | `season_type`     | text        | `'pre' | 'regular' | 'post'` — disambiguates week N across phases (Sprint 10 Phase 2.5) |
 | `week`            | int         | indexed                                                                                 |
 | `scheduled_start` | timestamptz | indexed                                                                                 |
+| `kickoff_confirmed` | boolean | false while the league has not set a time (`scheduled_start` is then a placeholder) |
 | `home_team_id`    | uuid        | FK → teams                                                                              |
 | `away_team_id`    | uuid        | FK → teams                                                                              |
 | `status`          | text        | `'scheduled' | 'in_progress' | 'final' | 'postponed'`                                   |
@@ -1269,6 +1270,7 @@ not seeded in v1. Home supplies `week` from this response into `GET /games?week=
     game_id: string,
     status: 'scheduled' | 'in_progress' | 'final' | 'postponed',
     scheduled_start: string,                   // ISO timestamptz
+    kickoff_confirmed: boolean,                // false → time not set, show "TBD"
     home_team: string,                         // abbreviation
     away_team: string,
     home_team_name: string,
@@ -2328,6 +2330,8 @@ The recorded choice is authoritative because it reflects what the user is watchi
 **Fix:** each season, run `pnpm fetch:nfl-schedule` (regenerates the JSON from ESPN's public scoreboard), commit the new `data/nfl-schedule-YYYY.json`, and re-run `pnpm seed:schedule`. Production real-time ingestion (once a provider is selected) eventually replaces this seed as the schedule source.
 
 **Impact if unfixed:** State 4a shows wrong opener dates; States 3–4 show wrong kickoffs after the calendar rolls.
+
+**In-season times (Dec 2026):** the runner's airings cycle also refreshes unplayed games' `scheduled_start` from ESPN for every week in the next 15 days (`services/ingestion/src/kickoffs/refreshKickoffs.ts`), so flexed and late-set kickoffs no longer need a re-seed. While ESPN has no time (`timeValid: false`, listed at midnight ET) `games.kickoff_confirmed` is false: the app shows "TBD" and the kickoff lock ignores the clock. `seed:schedule` never overwrites a live or final game, or a set time with a placeholder.
 
 ### App had competing accent colors and unthemed auth screens — RESOLVED (pre-Sprint-10, Phases 2a/2b)
 

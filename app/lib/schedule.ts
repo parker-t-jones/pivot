@@ -10,6 +10,8 @@ export interface ScheduleGame {
   game_id: string;
   status: 'scheduled' | 'in_progress' | 'final' | 'postponed' | string;
   scheduled_start: string;
+  /** False while the league has not set a time. Older payloads omit it. */
+  kickoff_confirmed?: boolean;
   /** Present on `GET /games?week=`. Older fixtures may omit them. */
   home_team_id?: string;
   away_team_id?: string;

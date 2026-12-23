@@ -45,6 +45,8 @@ export interface DraftGame {
   game_id: string;
   status: string;
   scheduled_start: string;
+  /** False while the league has not set a time. Older payloads omit it. */
+  kickoff_confirmed?: boolean;
   home_team_id?: string;
   away_team_id?: string;
   home_team: string;

@@ -128,3 +128,18 @@ describe('formatGameLine', () => {
     expect(formatGameLine(mondayGame, mondayMorning, ET)).toBe('TODAY 12:15 AM · ESPN');
   });
 });
+
+describe('formatGameLine with no kickoff time set', () => {
+  it('reads TBD instead of midnight', () => {
+    const now = new Date('2026-10-01T16:00:00.000Z');
+    const line = (overrides: Partial<PlayerWeekGame>) =>
+      formatGameLine(
+        gameForTeam([game({ kickoff_confirmed: false, ...overrides })], 'NYJ', now),
+        now,
+        ET,
+      );
+    expect(line({})).toBe('TBD · FOX');
+    expect(line({ airings: [] })).toBe('TBD');
+    expect(line({ status: 'in_progress' })).toBe('LIVE');
+  });
+});

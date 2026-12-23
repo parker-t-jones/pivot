@@ -1,6 +1,7 @@
 import type { PickProgress, SlipSummary } from '@pivot/shared/picks';
 import type { StakeTeam } from '@pivot/shared/stakeLabel';
 
+import { kickoffIsSet } from './kickoffTime';
 import { countsTowardFreeCap } from './weekCardModel';
 
 export type { StakeLabelSource, StakeTeam } from '@pivot/shared/stakeLabel';
@@ -17,6 +18,8 @@ export interface StakeRequest {
 
 export interface ManualStakeGame {
   scheduled_start: string;
+  /** False while the league has not set a time. Older payloads omit it. */
+  kickoff_confirmed?: boolean;
   status: string;
   home_team_id: string;
   away_team_id: string;
@@ -197,6 +200,7 @@ export function stakeGameHasKickedOff(stake: ManualStake, now: Date): boolean {
   const game = stake.game;
   if (game === null) return false;
   if (game.status === 'in_progress' || game.status === 'final') return true;
+  if (!kickoffIsSet(game)) return false;
   const start = Date.parse(game.scheduled_start);
   return Number.isFinite(start) && start <= now.getTime();
 }

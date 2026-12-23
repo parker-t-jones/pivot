@@ -1,4 +1,5 @@
-import { groupWindow, type WindowLabel } from '@pivot/shared/broadcast';
+import { compareWindows, gameWindow, type GameWindowLabel } from './gameWindow';
+import { kickoffIsSet } from './kickoffTime';
 
 import type { PickKind } from './addPickFlow';
 import { isBenchSlot, type BrowsedStarterSlot } from './weekCardModel';
@@ -7,12 +8,14 @@ import { isBenchSlot, type BrowsedStarterSlot } from './weekCardModel';
 export type PickGameAvailability = 'open' | 'live' | 'started' | 'final';
 
 export interface PickGameGroup<T> {
-  label: WindowLabel;
+  label: GameWindowLabel;
   games: T[];
 }
 
 interface GroupableGame {
   scheduled_start: string;
+  /** False while the league has not set a time. Older payloads omit it. */
+  kickoff_confirmed?: boolean;
   away_team: string;
 }
 
@@ -21,11 +24,11 @@ interface GroupableGame {
  * Inside a window: kickoff, then away abbreviation.
  */
 export function groupPickGames<T extends GroupableGame>(games: readonly T[]): PickGameGroup<T>[] {
-  const buckets = new Map<WindowLabel, T[]>();
+  const buckets = new Map<GameWindowLabel, T[]>();
   for (const game of games) {
     const kickoff = new Date(game.scheduled_start);
     if (Number.isNaN(kickoff.getTime())) continue;
-    const label = groupWindow(kickoff);
+    const label = gameWindow(kickoff, kickoffIsSet(game));
     const list = buckets.get(label) ?? [];
     list.push(game);
     buckets.set(label, list);
@@ -44,7 +47,7 @@ export function groupPickGames<T extends GroupableGame>(games: readonly T[]): Pi
         ? [{ label, games: sorted, earliest: new Date(first.scheduled_start).getTime() }]
         : [];
     })
-    .sort((a, b) => a.earliest - b.earliest)
+    .sort((a, b) => compareWindows(a.label, b.label) || a.earliest - b.earliest)
     .map(({ label, games: rows }) => ({ label, games: rows }));
 }
 
