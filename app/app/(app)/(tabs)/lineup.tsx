@@ -72,6 +72,7 @@ import {
   type LineupSlot,
   type OpponentStarter,
 } from '../../../lib/leagues';
+import { KICKOFF_TBD, kickoffIsSet } from '../../../lib/kickoffTime';
 import { leagueChipScrollOffset, leagueChipWidth } from '../../../lib/leagueChipScroll';
 import { weekCardShareContent, type ShareContent } from '../../../lib/shareCard';
 import { useShareCard } from '../../../lib/useShareCard';
@@ -191,13 +192,15 @@ function stakeMeta(stake: ManualStake): string {
   if (!stake.game) return '';
   const matchup = `${stake.game.away_team} @ ${stake.game.home_team}`;
   const when = new Date(stake.game.scheduled_start);
-  const time = Number.isNaN(when.getTime())
-    ? ''
-    : new Intl.DateTimeFormat(undefined, {
-        weekday: 'short',
-        hour: 'numeric',
-        minute: '2-digit',
-      }).format(when);
+  const time = !kickoffIsSet(stake.game)
+    ? KICKOFF_TBD
+    : Number.isNaN(when.getTime())
+      ? ''
+      : new Intl.DateTimeFormat(undefined, {
+          weekday: 'short',
+          hour: 'numeric',
+          minute: '2-digit',
+        }).format(when);
   return [matchup, time].filter((part) => part.length > 0).join(' · ');
 }
 export default function LineupScreen() {

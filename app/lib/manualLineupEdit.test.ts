@@ -127,3 +127,18 @@ describe('roster edits', () => {
     expect(slotPlayerName(slot('d', 'DEF', 'GB', '', 'Defense'))).toBe('Packers D/ST');
   });
 });
+
+describe('editLockForTeam with no kickoff time set', () => {
+  it('stays open past the midnight placeholder, and locks once the game is live', () => {
+    const tbd = {
+      status: 'scheduled',
+      scheduled_start: '2026-12-06T05:00:00Z',
+      kickoff_confirmed: false,
+      away_team: 'TB',
+      home_team: 'ATL',
+    };
+    expect(editLockForTeam('TB', [tbd], NOW)).toBe('open');
+    expect(editLockForTeam('TB', [{ ...tbd, kickoff_confirmed: true }], NOW)).toBe('started');
+    expect(editLockForTeam('TB', [{ ...tbd, status: 'in_progress' }], NOW)).toBe('started');
+  });
+});

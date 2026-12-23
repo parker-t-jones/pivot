@@ -5,6 +5,7 @@ import { fonts } from '../lib/fonts';
 import { watchCta } from '../lib/gameDisplay';
 import { GameAnchor } from '../lib/gameAnchor';
 import { formatNextGameWhen, type LineupGameGroup } from '../lib/homeState';
+import { KICKOFF_TBD, kickoffIsSet } from '../lib/kickoffTime';
 import type { ScheduleGame } from '../lib/schedule';
 import { theme } from '../lib/theme';
 import { Slip } from './Slip';
@@ -48,7 +49,8 @@ export function FeaturedStakeCard({
 }: FeaturedStakeCardProps) {
   const network = networkLabelFromAirings(game.airings);
   const cta = watchCta(game.broadcasts, game.airings, game.destination);
-  const kickoff = when ?? formatNextGameWhen(game.scheduled_start);
+  const kickoff =
+    when ?? (kickoffIsSet(game) ? formatNextGameWhen(game.scheduled_start) : KICKOFF_TBD);
 
   return (
     <GameAnchor gameId={game.game_id}>

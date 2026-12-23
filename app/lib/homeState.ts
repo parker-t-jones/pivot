@@ -4,6 +4,7 @@
  * Pure functions — unit-tested without React. The screen loads data, then calls
  * `resolveHomeBranch` to pick which UI to render.
  */
+import { kickoffIsSet } from './kickoffTime';
 import type { LineupResponse } from './leagues';
 import type { NflSeasonType } from './nflState';
 import type { LiveGame, ScheduleGame } from './schedule';
@@ -138,6 +139,7 @@ export function nextStakeKickoff(
   for (const game of weekGames) {
     if (game.status === 'final' || game.status === 'in_progress') continue;
     if (!gameHasStake(game.home_team, game.away_team, stakeTeams)) continue;
+    if (!kickoffIsSet(game)) continue;
     const kickoff = new Date(game.scheduled_start);
     if (Number.isNaN(kickoff.getTime()) || kickoff.getTime() < now.getTime()) continue;
     if (!soonest || kickoff.getTime() < soonest.getTime()) {

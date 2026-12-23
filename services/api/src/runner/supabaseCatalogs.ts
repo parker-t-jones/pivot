@@ -9,7 +9,15 @@ import type {
   UserDirectory,
   ViewingSessionSnapshot,
 } from '@pivot/dispatcher';
-import type { AiringSeedRow, GameAiringsStore, StoredAiringKey } from '@pivot/ingestion';
+import type {
+  AiringSeedRow,
+  EspnScoreboardWeek,
+  GameAiringsStore,
+  Kickoff,
+  KickoffStore,
+  StoredAiringKey,
+  StoredKickoff,
+} from '@pivot/ingestion';
 import { resolvePrimaryWatch } from '../lib/primaryWatch.js';
 import type { SupabaseServiceClient } from '../lib/supabase.js';
 import { AIRING_COLUMNS, weekGameAirings } from '../lib/watchOptions.js';
@@ -130,6 +138,71 @@ export class SupabaseGameAiringsStore implements GameAiringsStore {
       .delete()
       .in('id', [...ids]);
     if (error) throw new Error(`game_airings delete failed: ${error.message}`);
+  }
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+/** Behind now: a placeholder already in the past still gets its real time. */
+const KICKOFF_LOOKBACK_MS = 2 * DAY_MS;
+/** Ahead of now: this week and the next one, plus the rest of the week after. */
+const KICKOFF_LOOKAHEAD_MS = 15 * DAY_MS;
+
+/** `games.scheduled_start` reads and writes for the runner's kickoff refresh. */
+export class SupabaseKickoffStore implements KickoffStore {
+  constructor(private readonly client: SupabaseServiceClient) {}
+
+  async upcomingWeeks(now: Date): Promise<EspnScoreboardWeek[]> {
+    const { data, error } = await this.client
+      .from('games')
+      .select('season_year, season_type, week')
+      .eq('status', 'scheduled')
+      .gte('scheduled_start', new Date(now.getTime() - KICKOFF_LOOKBACK_MS).toISOString())
+      .lte('scheduled_start', new Date(now.getTime() + KICKOFF_LOOKAHEAD_MS).toISOString())
+      .order('scheduled_start');
+    if (error) throw new Error(`upcoming weeks lookup failed: ${error.message}`);
+    const weeks = new Map<string, EspnScoreboardWeek>();
+    for (const row of data ?? []) {
+      weeks.set(`${row.season_year}|${row.season_type}|${row.week}`, {
+        seasonYear: row.season_year,
+        seasonType: parseSeasonType(row.season_type),
+        week: row.week,
+      });
+    }
+    return [...weeks.values()];
+  }
+
+  async scheduledByExternalId(externalIds: readonly string[]): Promise<Map<string, StoredKickoff>> {
+    const { data, error } = await this.client
+      .from('games')
+      .select('id, sportradar_id, scheduled_start, kickoff_confirmed')
+      .eq('status', 'scheduled')
+      .in('sportradar_id', [...externalIds]);
+    if (error) throw new Error(`kickoff lookup failed: ${error.message}`);
+    return new Map(
+      (data ?? []).flatMap((game) =>
+        game.sportradar_id === null
+          ? []
+          : [
+              [
+                game.sportradar_id,
+                {
+                  gameId: game.id,
+                  scheduledStart: game.scheduled_start,
+                  confirmed: game.kickoff_confirmed,
+                },
+              ] as const,
+            ],
+      ),
+    );
+  }
+
+  async setKickoff(gameId: string, kickoff: Kickoff): Promise<void> {
+    const { error } = await this.client
+      .from('games')
+      .update({ scheduled_start: kickoff.scheduledStart, kickoff_confirmed: kickoff.confirmed })
+      .eq('id', gameId)
+      .eq('status', 'scheduled');
+    if (error) throw new Error(`kickoff update failed: ${error.message}`);
   }
 }
 

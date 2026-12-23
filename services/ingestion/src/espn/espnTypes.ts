@@ -130,6 +130,8 @@ export const espnScoreboardEventSchema = z.object({
       z.object({
         competitors: z.array(espnCompetitorSchema).optional(),
         status: espnStatusSchema.optional(),
+        /** False while the league has not set a time; `date` is then midnight Eastern. */
+        timeValid: z.boolean().optional().catch(undefined),
         // Broadcast fields `parseEspnAirings` reads (B1 §3.1). Each falls back to undefined so a
         // malformed broadcast block can't fail the scoreboard discovery and reconcile also read.
         broadcast: z.string().optional().catch(undefined),

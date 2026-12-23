@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { IngestAiringsResult } from '@pivot/ingestion';
+import type { IngestAiringsResult, RefreshKickoffsResult } from '@pivot/ingestion';
 import {
   AIRINGS_DAILY_INTERVAL_MS,
   AIRINGS_IN_SEASON_INTERVAL_MS,
@@ -16,6 +16,9 @@ const RESULT: IngestAiringsResult = {
   unmapped: 2,
   unmatchedEventIds: [],
 };
+
+const KICKOFFS: RefreshKickoffsResult = { weeks: 3, failedWeeks: 0, updated: 4 };
+const refreshKickoffs = () => Promise.resolve(KICKOFFS);
 
 // 2026-10-01 is a Thursday. 03:30Z is still Wednesday 23:30 in New York (EDT); 04:30Z is Thursday.
 const WED_LATE_ET = new Date('2026-10-01T03:30:00Z');
@@ -53,7 +56,12 @@ describe('airingsIntervalMs', () => {
 describe('runAiringsCycle', () => {
   it('logs the row, game and unmapped counts', async () => {
     const log = vi.fn();
-    await runAiringsCycle({ ingest: () => Promise.resolve(RESULT), phase: vi.fn(), log });
+    await runAiringsCycle({
+      ingest: () => Promise.resolve(RESULT),
+      refreshKickoffs,
+      phase: vi.fn(),
+      log,
+    });
     expect(log).toHaveBeenCalledWith('[runner] airings: 17 rows across 16 games, 2 unmapped');
   });
 
@@ -62,6 +70,7 @@ describe('runAiringsCycle', () => {
     await expect(
       runAiringsCycle({
         ingest: () => Promise.reject(new Error('scoreboard failed: ESPN request failed: 503')),
+        refreshKickoffs,
         phase: vi.fn(),
         log: vi.fn(),
         logError,
@@ -73,10 +82,37 @@ describe('runAiringsCycle', () => {
   });
 });
 
+describe('runAiringsCycle kickoffs', () => {
+  it('refreshes kickoffs even when the airings fail', async () => {
+    const log = vi.fn();
+    await runAiringsCycle({
+      ingest: () => Promise.reject(new Error('503')),
+      refreshKickoffs,
+      phase: vi.fn(),
+      log,
+      logError: vi.fn(),
+    });
+    expect(log).toHaveBeenCalledWith('[runner] kickoffs: 4 updated across 3 weeks, 0 weeks failed');
+  });
+
+  it('logs a failed refresh instead of throwing', async () => {
+    const logError = vi.fn();
+    await runAiringsCycle({
+      ingest: () => Promise.resolve(RESULT),
+      refreshKickoffs: () => Promise.reject(new Error('games down')),
+      phase: vi.fn(),
+      log: vi.fn(),
+      logError,
+    });
+    expect(logError).toHaveBeenCalledWith('[runner] kickoffs failed: games down');
+  });
+});
+
 describe('nextAiringsDelayMs', () => {
   it('uses the current display phase', async () => {
     const delay = await nextAiringsDelayMs({
       ingest: vi.fn(),
+      refreshKickoffs,
       phase: () => Promise.resolve('pre'),
       now: () => THU_EARLY_ET,
     });
@@ -87,6 +123,7 @@ describe('nextAiringsDelayMs', () => {
     const logError = vi.fn();
     const delay = await nextAiringsDelayMs({
       ingest: vi.fn(),
+      refreshKickoffs,
       phase: () => Promise.reject(new Error('sleeper down')),
       now: () => THU_EARLY_ET,
       logError,

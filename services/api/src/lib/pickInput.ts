@@ -32,10 +32,11 @@ export interface PickGameRow {
   home_team_id: string;
   away_team_id: string;
   scheduled_start: string;
+  kickoff_confirmed?: boolean;
 }
 
 export const PICK_GAME_COLUMNS =
-  'id, season_year, week, season_type, status, home_team_id, away_team_id, scheduled_start';
+  'id, season_year, week, season_type, status, home_team_id, away_team_id, scheduled_start, kickoff_confirmed';
 
 /** A validated pick, ready to insert. */
 export interface ValidatedPick {

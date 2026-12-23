@@ -53,6 +53,18 @@ describe('BoardRow pick count', () => {
     return host.querySelector('[aria-label]')?.getAttribute('aria-label') ?? '';
   }
 
+  it('shows TBD, not midnight, when the kickoff time is not set', () => {
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    root = createRoot(host);
+    const tbd = { ...row(1), kickoff: new Date('2026-12-27T05:00:00Z'), kickoffSet: false };
+    act(() => {
+      root?.render(createElement(BoardRow, { row: tbd, showDivider: false }));
+    });
+    expect(host.textContent).toContain('TBD');
+    expect(host.textContent).not.toContain('12:00');
+  });
+
   it('counts picks in the row label', () => {
     expect(labelFor(0)).toContain('no picks');
     expect(labelFor(1)).toContain('1 pick');

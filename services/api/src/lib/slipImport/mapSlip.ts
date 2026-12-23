@@ -33,6 +33,7 @@ export interface ImportedGame {
   game_id: string;
   status: string;
   scheduled_start: string;
+  kickoff_confirmed: boolean;
   home_team_id: string;
   away_team_id: string;
   home_team: string;
@@ -328,6 +329,7 @@ function importedGame(game: PickGameRow, teams: ReadonlyMap<string, SlipTeam>): 
     game_id: game.id,
     status: game.status,
     scheduled_start: game.scheduled_start,
+    kickoff_confirmed: game.kickoff_confirmed ?? true,
     home_team_id: game.home_team_id,
     away_team_id: game.away_team_id,
     home_team: home?.abbreviation ?? '',

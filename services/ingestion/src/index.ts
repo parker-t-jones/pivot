@@ -53,6 +53,16 @@ export {
 } from './airings/ingestAirings.js';
 
 export {
+  kickoffFromEvent,
+  refreshKickoffs,
+  type Kickoff,
+  type KickoffStore,
+  type RefreshKickoffsDeps,
+  type RefreshKickoffsResult,
+  type StoredKickoff,
+} from './kickoffs/refreshKickoffs.js';
+
+export {
   espnSummarySchema,
   type EspnDrive,
   type EspnPlay,

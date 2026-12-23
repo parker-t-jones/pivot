@@ -13,6 +13,18 @@ import {
 } from './addPickGames';
 
 describe('add a pick game groups', () => {
+  it('lists games with no kickoff time set last, under TIME TBD', () => {
+    const groups = groupPickGames([
+      {
+        scheduled_start: '2026-12-27T05:00:00Z',
+        kickoff_confirmed: false,
+        away_team: 'CIN',
+      },
+      { scheduled_start: '2026-12-27T18:00:00Z', away_team: 'LAC' },
+    ]);
+    expect(groups.map((group) => group.label)).toEqual(['SUNDAY · EARLY', 'TIME TBD']);
+  });
+
   it('uses the home-board windows, then kickoff and away abbreviation', () => {
     const games = [
       { id: 'late', scheduled_start: '2026-09-20T20:25:00Z', away_team: 'LAC' },

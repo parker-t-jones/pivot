@@ -251,6 +251,7 @@ describe('mapSlipLeg', () => {
         game_id: GAME,
         status: 'scheduled',
         scheduled_start: '2026-10-11T17:00:00.000Z',
+        kickoff_confirmed: true,
         home_team_id: CHI,
         away_team_id: PHI,
         home_team: 'CHI',

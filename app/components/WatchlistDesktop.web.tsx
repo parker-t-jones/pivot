@@ -10,6 +10,7 @@ import {
   subscribeStakeUndo,
 } from '../lib/stakeUndoStore';
 import { fonts } from '../lib/fonts';
+import { KICKOFF_TBD, kickoffIsSet } from '../lib/kickoffTime';
 import { slotLabel } from '../lib/lineupOrder';
 import type { LineupSlot } from '../lib/leagues';
 import type { LiveGame, ScheduleGame } from '../lib/schedule';
@@ -613,6 +614,7 @@ function stakeMeta(stake: ManualStake): string {
 
 function stakeKickoff(stake: ManualStake): string {
   if (!stake.game) return '';
+  if (!kickoffIsSet(stake.game)) return KICKOFF_TBD;
   const when = new Date(stake.game.scheduled_start);
   if (Number.isNaN(when.getTime())) return '';
   return new Intl.DateTimeFormat(undefined, {

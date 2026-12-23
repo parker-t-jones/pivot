@@ -112,7 +112,9 @@ const gamesRoutes: FastifyPluginAsyncZod = async (fastify) => {
 
       const { data: gameRows, error: gamesError } = await fastify.supabase
         .from('games')
-        .select('id, status, scheduled_start, home_team_id, away_team_id, home_score, away_score')
+        .select(
+          'id, status, scheduled_start, kickoff_confirmed, home_team_id, away_team_id, home_score, away_score',
+        )
         .eq('week', week)
         .eq('season_type', seasonType)
         .order('scheduled_start', { ascending: true });
@@ -175,6 +177,7 @@ const gamesRoutes: FastifyPluginAsyncZod = async (fastify) => {
             game_id: game.id,
             status: game.status,
             scheduled_start: game.scheduled_start,
+            kickoff_confirmed: game.kickoff_confirmed,
             home_team_id: game.home_team_id,
             away_team_id: game.away_team_id,
             ...teamFields(home, away),

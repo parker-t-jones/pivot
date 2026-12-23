@@ -32,6 +32,8 @@ export interface ScheduleGameRecord {
   week: number;
   /** ISO timestamptz UTC from ESPN. */
   scheduled_start: string;
+  /** False when ESPN has no time yet (`scheduled_start` is midnight ET). Older files omit it. */
+  kickoff_confirmed?: boolean;
   home_team: string;
   away_team: string;
   venue: string | null;
@@ -56,6 +58,7 @@ interface EspnEvent {
   competitions: {
     competitors: EspnCompetitor[];
     venue?: { fullName?: string };
+    timeValid?: boolean;
   }[];
 }
 
@@ -85,6 +88,7 @@ export function parseEspnEvent(
     season_type: seasonType,
     week,
     scheduled_start: event.date.endsWith('Z') ? event.date : `${event.date}Z`,
+    kickoff_confirmed: competition.timeValid !== false,
     home_team: resolveTeamAbbreviation(home.team.abbreviation),
     away_team: resolveTeamAbbreviation(away.team.abbreviation),
     venue: competition.venue?.fullName ?? null,

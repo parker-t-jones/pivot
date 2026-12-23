@@ -30,6 +30,7 @@ import { addPickReviewNote, stepMagnitude } from '../lib/addPickLine';
 import { resolveActiveLeagueId } from '../lib/activeLeague';
 import { ApiRequestError } from '../lib/apiClient';
 import { confirmAsync } from '../lib/confirm';
+import { KICKOFF_TBD, kickoffIsSet } from '../lib/kickoffTime';
 import { fetchLeagues, fetchLineup, type LineupSlot } from '../lib/leagues';
 import { fetchMe } from '../lib/me';
 import { fetchNflState } from '../lib/nflState';
@@ -399,7 +400,7 @@ export function AddPickFlow({
       away: game.away_team,
       home: game.home_team,
       detail: [
-        kickoffLabel(game.scheduled_start),
+        kickoffLabel(game),
         full ? networkLabelFromAirings(full.airings) : null,
         game.status === 'in_progress' ? 'Live' : null,
       ]
@@ -1104,8 +1105,9 @@ export function AddPickFlow({
   );
 }
 
-function kickoffLabel(iso: string): string {
-  const when = new Date(iso);
+function kickoffLabel(game: DraftGame): string {
+  if (!kickoffIsSet(game)) return KICKOFF_TBD;
+  const when = new Date(game.scheduled_start);
   if (Number.isNaN(when.getTime())) return '';
   return new Intl.DateTimeFormat(undefined, {
     weekday: 'short',
@@ -1116,7 +1118,7 @@ function kickoffLabel(iso: string): string {
 
 function gameSubtitle(game: ScheduleGame): string {
   const network = networkLabelFromAirings(game.airings);
-  const time = kickoffLabel(game.scheduled_start);
+  const time = kickoffLabel(game);
   return [time, network]
     .filter((part): part is string => part != null && part.length > 0)
     .join(' · ');

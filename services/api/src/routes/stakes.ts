@@ -45,6 +45,7 @@ interface GameRow {
   home_team_id: string;
   away_team_id: string;
   scheduled_start: string;
+  kickoff_confirmed?: boolean;
 }
 
 interface TeamRow {
@@ -153,7 +154,7 @@ const stakesRoutes: FastifyPluginAsyncZod<StakesRoutesOptions> = async (fastify,
     const { data: game, error: gameError } = await fastify.supabase
       .from('games')
       .select(
-        'id, season_year, week, season_type, status, home_team_id, away_team_id, scheduled_start',
+        'id, season_year, week, season_type, status, home_team_id, away_team_id, scheduled_start, kickoff_confirmed',
       )
       .eq('id', gameId)
       .maybeSingle();
@@ -297,7 +298,7 @@ const stakesRoutes: FastifyPluginAsyncZod<StakesRoutesOptions> = async (fastify,
       const { data: games, error: gamesError } = await fastify.supabase
         .from('games')
         .select(
-          'id, season_year, week, season_type, status, home_team_id, away_team_id, scheduled_start',
+          'id, season_year, week, season_type, status, home_team_id, away_team_id, scheduled_start, kickoff_confirmed',
         )
         .in('id', gameIds);
       if (gamesError) throw gamesError;
@@ -330,6 +331,7 @@ const stakesRoutes: FastifyPluginAsyncZod<StakesRoutesOptions> = async (fastify,
           game: game
             ? {
                 scheduled_start: game.scheduled_start,
+                kickoff_confirmed: game.kickoff_confirmed ?? true,
                 status: game.status,
                 home_team_id: game.home_team_id,
                 away_team_id: game.away_team_id,
@@ -374,11 +376,14 @@ const stakesRoutes: FastifyPluginAsyncZod<StakesRoutesOptions> = async (fastify,
       if (countsTowardFreeCap(stake.condition)) {
         const { data: game, error: gameError } = await fastify.supabase
           .from('games')
-          .select('status, scheduled_start')
+          .select('status, scheduled_start, kickoff_confirmed')
           .eq('id', stake.game_id)
           .maybeSingle();
         if (gameError) throw gameError;
-        const kickoff = game as { status: string; scheduled_start: string } | null;
+        const kickoff = game as Pick<
+          GameRow,
+          'status' | 'scheduled_start' | 'kickoff_confirmed'
+        > | null;
         if (kickoff !== null && gameHasKickedOff(kickoff, now())) {
           const { error: spentError } = await fastify.supabase.from('stake_spent_slots').upsert(
             {

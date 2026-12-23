@@ -15,6 +15,7 @@ import {
   parlaySummaryLine,
   pickProgressLine,
 } from './pickProgressLine';
+import { kickoffIsSet } from './kickoffTime';
 import { watchlistStatusLabel, type WatchlistTableLive } from './watchlistTable';
 
 /**
@@ -41,6 +42,7 @@ export interface PickCardStake {
   summary?: SlipSummary;
   game: {
     scheduled_start: string;
+    kickoff_confirmed?: boolean;
     status: string;
     home_team_id: string;
     away_team_id: string;
@@ -53,6 +55,7 @@ export interface PickCardWeekGame {
   game_id: string;
   status: string;
   scheduled_start: string;
+  kickoff_confirmed?: boolean;
   final_score?: { home: number; away: number } | null;
 }
 
@@ -163,7 +166,8 @@ export function pickCardModel(input: {
   const isFinal = scheduled === 'final';
   const inProgress = !isFinal && (live !== null || scheduled === 'in_progress');
   const phase: PickCardPhase = isFinal ? 'final' : inProgress ? 'live' : 'upcoming';
-  const kickoffIso = weekGame?.scheduled_start ?? stake.game?.scheduled_start ?? null;
+  const kickoffGame = weekGame ?? stake.game;
+  const kickoffIso = kickoffGame && kickoffIsSet(kickoffGame) ? kickoffGame.scheduled_start : null;
   const status = watchlistStatusLabel({
     bye: false,
     isFinal,

@@ -2,6 +2,9 @@
  * Seeds `public.games` from the committed `data/nfl-schedule-YYYY.json` (Sprint 10 Phase 2.5).
  * No network — regenerate the JSON with `pnpm fetch:nfl-schedule` when the slate changes.
  *
+ * Only unplayed games are written: a live or final game keeps its status, and a file with no time
+ * for a game never replaces a time the database already has.
+ *
  * Idempotent: upserts on `sportradar_id` (= schedule `external_id`, e.g. `seed:espn:{id}`) until
  * real Sportradar ids land with Sprint 2 ingestion.
  *
@@ -25,6 +28,7 @@ export interface GameSeedRow {
   season_type: 'pre' | 'regular' | 'post';
   week: number;
   scheduled_start: string;
+  kickoff_confirmed: boolean;
   home_team_id: string;
   away_team_id: string;
   status: string;
@@ -49,11 +53,43 @@ export function toGameSeedRow(
     season_type: game.season_type,
     week: game.week,
     scheduled_start: game.scheduled_start,
+    kickoff_confirmed: game.kickoff_confirmed ?? !isEasternMidnight(game.scheduled_start),
     home_team_id: homeTeamId,
     away_team_id: awayTeamId,
     status: game.status,
     venue: game.venue,
   };
+}
+
+/** ESPN's placeholder for a game with no time. Files fetched before `kickoff_confirmed` have only this. */
+export function isEasternMidnight(iso: string): boolean {
+  const time = new Date(iso).toLocaleTimeString('en-US', {
+    timeZone: 'America/New_York',
+    hourCycle: 'h23',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+  return time === '00:00';
+}
+
+export interface ExistingGame {
+  sportradar_id: string | null;
+  status: string;
+  kickoff_confirmed: boolean;
+}
+
+/** The rows safe to upsert over what the database has. */
+export function rowsToSeed(
+  rows: readonly GameSeedRow[],
+  existing: readonly ExistingGame[],
+): GameSeedRow[] {
+  const byId = new Map(existing.map((game) => [game.sportradar_id, game]));
+  return rows.filter((row) => {
+    const current = byId.get(row.sportradar_id);
+    if (current === undefined) return true;
+    if (current.status !== 'scheduled') return false;
+    return row.kickoff_confirmed || !current.kickoff_confirmed;
+  });
 }
 
 function chunk<T>(items: readonly T[], size: number): T[][] {
@@ -91,7 +127,17 @@ export async function seedSchedule(
   }
   const teamIdByAbbreviation = new Map(teams.map((t) => [t.abbreviation, t.id]));
 
-  const rows = schedule.games.map((g) => toGameSeedRow(g, teamIdByAbbreviation));
+  const { data: existing, error: existingError } = await supabase
+    .from('games')
+    .select('sportradar_id, status, kickoff_confirmed')
+    .eq('season_year', schedule.season_year);
+  if (existingError) throw existingError;
+
+  const allRows = schedule.games.map((g) => toGameSeedRow(g, teamIdByAbbreviation));
+  const rows = rowsToSeed(allRows, (existing ?? []) as ExistingGame[]);
+  if (rows.length < allRows.length) {
+    console.log(`Leaving ${allRows.length - rows.length} played or already-timed games alone.`);
+  }
   const pre = rows.filter((r) => r.season_type === 'pre').length;
   const regular = rows.filter((r) => r.season_type === 'regular').length;
 

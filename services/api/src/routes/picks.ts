@@ -391,6 +391,7 @@ const picksRoutes: FastifyPluginAsyncZod<PicksRoutesOptions> = async (fastify, o
         game: game
           ? {
               scheduled_start: game.scheduled_start,
+              kickoff_confirmed: game.kickoff_confirmed ?? true,
               status: game.status,
               home_team_id: game.home_team_id,
               away_team_id: game.away_team_id,
@@ -618,11 +619,14 @@ const picksRoutes: FastifyPluginAsyncZod<PicksRoutesOptions> = async (fastify, o
       if (legGameIds.length > 0) {
         const { data: gameData, error: gamesError } = await fastify.supabase
           .from('games')
-          .select('id, status, scheduled_start')
+          .select('id, status, scheduled_start, kickoff_confirmed')
           .in('id', legGameIds);
         if (gamesError) throw gamesError;
         const legGames = (
-          (gameData ?? []) as { id: string; status: string; scheduled_start: string }[]
+          (gameData ?? []) as Pick<
+            PickGameRow,
+            'id' | 'status' | 'scheduled_start' | 'kickoff_confirmed'
+          >[]
         ).sort(
           (a, b) => a.scheduled_start.localeCompare(b.scheduled_start) || a.id.localeCompare(b.id),
         );
